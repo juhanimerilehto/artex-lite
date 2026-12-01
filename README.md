@@ -8,8 +8,9 @@ Lite keeps that loop and drops the platform around it: no Docker, no PostgreSQL,
 no Node. You get one binary and one SQLite file per workspace, and scope is enforced
 inside the binary.
 
-> **Status: early development.** The scope gate, the store and the CLI basics work.
-> The agent loop (`run`) is the next milestone. See [docs/DESIGN.md](docs/DESIGN.md).
+> **Status: early development.** The agent loop runs end to end: planner, one worker,
+> scope-gated HTTP with recorded evidence, verified findings, audit log and report.
+> The browser tool for authenticated testing is next. See [docs/DESIGN.md](docs/DESIGN.md).
 
 **Use it only on systems you own or are explicitly authorized to test.** See [NOTICE.md](NOTICE.md).
 
@@ -31,10 +32,16 @@ make build             # -> dist/artex-lite
 
 ```powershell
 artex-lite init -name juice-lab -mode lab
-# edit artex-lite.toml: add your targets under [scope] include
-artex-lite scope check localhost 127.0.0.1 example.com
-artex-lite doctor
+# edit artex-lite.toml: add targets under [scope] include, set [llm] model
+$env:ANTHROPIC_API_KEY = "..."
+artex-lite scope check localhost:3000
+artex-lite run                 # you approve the first plan; Ctrl+C pauses
+artex-lite findings
+artex-lite report -o report.md
 ```
+
+For a local practice target, OWASP Juice Shop works well:
+`docker run --rm -p 3000:3000 bkimminich/juice-shop`, then scope `localhost` in lab mode.
 
 ## Commands
 
@@ -42,6 +49,10 @@ artex-lite doctor
 | --- | --- |
 | `init` | Writes `artex-lite.toml` and creates the workspace database |
 | `scope check <host>...` | Shows whether the scope gate allows each target, and why |
+| `run` | Runs the planner and worker loop; asks you to approve the first plan and, in engagement mode, every state-changing request |
+| `findings` | Lists verified findings |
+| `report -o FILE` | Writes a Markdown report built only from recorded evidence |
+| `audit` | Prints the tool-call log and verifies its hash chain |
 | `doctor` | Shows the config, the database and which optional tools were found |
 | `version` | Prints the version |
 
@@ -53,6 +64,10 @@ artex-lite doctor
 | `internal/scope` | Scope gate: deny-by-default checks and the pinned dialer |
 | `internal/store` | SQLite schema, exploration graph, intent claim/lease |
 | `internal/config` | `artex-lite.toml` loading and validation |
+| `internal/recorder` | Scope-gated HTTP client; exchanges and bodies as evidence |
+| `internal/guard` | Approval policy and the hash-chained audit of every tool call |
+| `internal/engine` | Planner / worker loop on the Norma runtime, tools, prompts |
+| `internal/report` | Markdown report from the store |
 | `internal/doctor` | Detection of optional tools and browsers |
 
 ## License

@@ -27,12 +27,20 @@ This file records the decisions the code depends on.
    In lab mode the shell tool is available (approval per new command prefix);
    in engagement mode it stays off unless `--allow-shell` is given, with per-call approval.
 6. **Full browser** for authenticated testing: the user's installed Chrome/Edge over CDP,
-   a dedicated profile, all traffic through the recorder and the scope gate.
+   a dedicated profile, all traffic through an in-process forward proxy that dials via
+   the scope gate (`--proxy-server`, `--proxy-bypass-list=<-loopback>`, QUIC off). Exchanges
+   are captured from CDP network events, so no MITM certificate authority is needed.
+7. **Approval policy** (`internal/guard`): graph writes and GET/HEAD/OPTIONS are allowed;
+   other methods are allowed in lab mode and asked in engagement mode ([y]es, [a]lways for
+   tool+method+host, [N]o). The first plan always needs the operator's approval.
+8. **Findings are verified or rejected.** `report_finding` is accepted only when every
+   quote occurs verbatim in its exchange's stored response; there are no unverified candidates.
 
 ## Implementation order
 
 1. Skeleton and supply-chain baseline: done.
-2. SQLite store and scope gate: done (this commit).
-3. Headless engine and CLI `run` with Norma, HTTP tool and CDP browser tool through the recorder.
+2. SQLite store and scope gate: done.
+3. Headless engine and CLI `run` with Norma and the HTTP tool through the recorder: done.
+   The CDP browser tool is the remaining part of this step.
 4. Guard hardening: approval policy, budgets on by default, hash-chained audit.
 5. Optional tool manifests (nmap, httpx, nuclei, ffuf) and the minimal web UI.
