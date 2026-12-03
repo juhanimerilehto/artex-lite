@@ -56,6 +56,16 @@ This file records the decisions the code depends on.
     Approvals and handoffs go to the terminal and the UI at once; the first answer wins, and
     lines typed while nothing was asked are discarded so they cannot answer a later question.
 
+13. **Honest outcomes.** A provider wrapper (`internal/engine/meter.go`) records each reply's
+    stop reason and enforces the token budget before every model call. A `refusal` stop or
+    an empty reply marks the intent `blocked` with that reason (shown to the planner, in the
+    UI and in the report) instead of `done`; a planner refusal ends the run as
+    `planner_declined`. A budget stop pauses the current intent, and the next run reopens
+    paused intents.
+14. **No duplicate findings.** Workers see the findings already reported, and
+    `report_finding` refuses a finding whose evidence uses the same request (method + URL)
+    as an existing one unless the worker marks it `distinct`.
+
 ## Implementation order
 
 1. Skeleton and supply-chain baseline: done.

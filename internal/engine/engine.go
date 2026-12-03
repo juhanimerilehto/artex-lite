@@ -142,6 +142,11 @@ func (r *run) loop(ctx context.Context) (Outcome, error) {
 	if err != nil {
 		return out, err
 	}
+	if n, err := r.eng.ReopenPaused(ctx); err != nil {
+		return out, err
+	} else if n > 0 {
+		r.logf("[engine] continuing %d paused intent(s)", n)
+	}
 	idle := 0
 	for out.Rounds < r.MaxRounds {
 		if err := ctx.Err(); err != nil {
@@ -149,17 +154,27 @@ func (r *run) loop(ctx context.Context) (Outcome, error) {
 			return out, nil
 		}
 		if r.overBudget(ctx) {
-			out.Reason = "budget"
-			return out, nil
+			return r.budgetOut(ctx, out), nil
 		}
 		if _, err := r.eng.ReclaimExpired(ctx, store.IntentClaimTTL); err != nil {
 			return out, err
 		}
 
 		out.Rounds++
-		added, summary, err := r.plannerRound(ctx, goalID)
+		added, summary, stop, err := r.plannerRound(ctx, goalID)
+		if errors.Is(err, ErrBudget) {
+			return r.budgetOut(ctx, out), nil
+		}
 		if err != nil {
 			return out, err
+		}
+		if len(added) == 0 && summary == "" {
+			if stop == "refusal" {
+				r.logf("[planner] the model declined to plan further (stop reason: refusal)")
+				out.Reason = "planner_declined"
+				return out, nil
+			}
+			r.logf("[planner] no new intents (stop reason: %s)", stopName(stop))
 		}
 		if summary != "" {
 			out.Reason, out.Summary = "finished", summary
@@ -184,7 +199,12 @@ func (r *run) loop(ctx context.Context) (Outcome, error) {
 			if id == 0 {
 				break
 			}
-			if err := r.workIntent(ctx, id, token); err != nil {
+			err = r.workIntent(ctx, id, token)
+			if errors.Is(err, ErrBudget) {
+				out.Intents++
+				return r.budgetOut(ctx, out), nil
+			}
+			if err != nil {
 				return out, err
 			}
 			ran++
@@ -241,11 +261,22 @@ func (r *run) overBudget(ctx context.Context) bool {
 		return false
 	}
 	n, err := r.eng.TotalTokens(ctx)
-	if err == nil && n >= r.TaskTokens {
-		r.logf("[engine] token budget reached (%d of %d)", n, r.TaskTokens)
-		return true
+	return err == nil && n >= r.TaskTokens
+}
+
+// budgetOut ends the run on the token budget, logging it once.
+func (r *run) budgetOut(ctx context.Context, out Outcome) Outcome {
+	n, _ := r.eng.TotalTokens(context.WithoutCancel(ctx))
+	r.logf("[engine] token budget reached (%d of %d); raise budget.task_tokens to continue", n, r.TaskTokens)
+	out.Reason = "budget"
+	return out
+}
+
+func stopName(s string) string {
+	if s == "" {
+		return "none"
 	}
-	return false
+	return s
 }
 
 // reviewPlan asks the operator to approve the first plan. A rejection drops
@@ -268,15 +299,15 @@ func (r *run) reviewPlan(ctx context.Context, ids []int64) bool {
 	return true
 }
 
-func (r *run) plannerRound(ctx context.Context, goalID int64) (added []int64, summary string, err error) {
+func (r *run) plannerRound(ctx context.Context, goalID int64) (added []int64, summary, stop string, err error) {
 	state, err := r.stateSummary(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	tools := []tool.CoreTool{r.addIntentTool(goalID, &added), r.finishTool(&summary)}
-	_, err = r.session(ctx, 0, plannerPrompt, tools, r.PlannerTurns,
+	_, stop, err = r.session(ctx, 0, plannerPrompt, tools, r.PlannerTurns,
 		state+"\n\nDecide the next step: add up to 3 intents, or call finish.")
-	return added, summary, err
+	return added, summary, stop, err
 }
 
 func (r *run) workIntent(ctx context.Context, id int64, token string) error {
@@ -311,8 +342,15 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 	scopeText := fmt.Sprintf("## Scope\nMode: %s\nInclude: %s\nExclude: %s",
 		r.Gate.Mode(), list(r.Include), list(r.Exclude))
 	task := fmt.Sprintf("## Your intent (#%d)\n%s\n\n%s", id, payloadField(n.Payload, "title"), payloadField(n.Payload, "detail"))
-	term, err := r.session(ctx, id, workerPrompt+"\n\n"+scopeText, tools, r.IntentTurns, task)
+	if known := r.knownFindings(ctx); known != "" {
+		task += "\n\n## Already reported (do not report these again)\n" + known
+	}
+	term, stop, err := r.session(ctx, id, workerPrompt+"\n\n"+scopeText, tools, r.IntentTurns, task)
 	stopHB()
+	if errors.Is(err, ErrBudget) {
+		r.logf("[worker #%d] paused: token budget reached", id)
+		return errors.Join(r.eng.Settle(context.WithoutCancel(ctx), id, token, "paused", "token budget reached"), ErrBudget)
+	}
 	if err != nil && ctx.Err() != nil {
 		// Canceled: leave the intent for the next run.
 		return errors.Join(r.eng.Settle(context.WithoutCancel(ctx), id, token, "paused", "run canceled"), ctx.Err())
@@ -324,19 +362,31 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 	result := strings.TrimSpace(term.Text)
 	_ = r.eng.Annotate(ctx, id, "result", result)
 	state, reason := "done", ""
-	if term.Reason == harness.ReasonMaxTurns {
+	switch {
+	case stop == "refusal":
+		state, reason = "blocked", "model declined (stop reason: refusal)"
+	case term.Reason == harness.ReasonMaxTurns:
 		state, reason = "exhausted", "turn limit reached"
-	} else if term.Reason != harness.ReasonCompleted {
+	case term.Reason != harness.ReasonCompleted:
 		state, reason = "blocked", string(term.Reason)
+	case result == "":
+		state, reason = "blocked", "model returned no result (stop reason: "+stopName(stop)+")"
 	}
-	r.logf("[worker #%d] %s: %s", id, state, oneLine(result))
+	if reason != "" {
+		r.logf("[worker #%d] %s: %s", id, state, reason)
+	} else {
+		r.logf("[worker #%d] %s: %s", id, state, oneLine(result))
+	}
 	return r.eng.Settle(ctx, id, token, state, reason)
 }
 
 // session runs one Norma session to its end and records token usage.
-func (r *run) session(ctx context.Context, nodeID int64, system string, tools []tool.CoreTool, maxTurns int, input string) (*harness.Terminal, error) {
+// It returns the stop reason of the last model reply.
+func (r *run) session(ctx context.Context, nodeID int64, system string, tools []tool.CoreTool, maxTurns int, input string) (*harness.Terminal, string, error) {
+	spent, _ := r.eng.TotalTokens(ctx)
+	m := &meter{inner: r.Provider, base: spent, limit: r.TaskTokens}
 	sess := agentcore.NewSession(agentcore.Options{
-		Provider:                r.Provider,
+		Provider:                m,
 		SystemPrompt:            []string{system},
 		Tools:                   tools,
 		PermissionMode:          permission.ModeBypass, // the guard decides inside each tool
@@ -348,7 +398,7 @@ func (r *run) session(ctx context.Context, nodeID int64, system string, tools []
 	for ev, err := range sess.Prompt(ctx, input) {
 		if err != nil {
 			r.recordUsage(ctx, nodeID, sess.Usage())
-			return nil, err
+			return nil, m.LastStop(), err
 		}
 		if ev.Kind == harness.KindResult {
 			term = ev.Terminal
@@ -356,12 +406,25 @@ func (r *run) session(ctx context.Context, nodeID int64, system string, tools []
 	}
 	r.recordUsage(ctx, nodeID, sess.Usage())
 	if term == nil {
-		return nil, errors.New("session ended without a result")
+		return nil, m.LastStop(), errors.New("session ended without a result")
 	}
 	if term.Err != nil && term.Reason != harness.ReasonCompleted && term.Reason != harness.ReasonMaxTurns {
-		return term, fmt.Errorf("%s: %w", term.Reason, term.Err)
+		return term, m.LastStop(), fmt.Errorf("%s: %w", term.Reason, term.Err)
 	}
-	return term, nil
+	return term, m.LastStop(), nil
+}
+
+// knownFindings lists the findings so far, so a worker does not report them again.
+func (r *run) knownFindings(ctx context.Context) string {
+	fs, err := r.eng.Findings(ctx)
+	if err != nil || len(fs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range fs {
+		fmt.Fprintf(&b, "- finding %d [%s] %s\n", f.ID, f.Severity, f.Title)
+	}
+	return b.String()
 }
 
 func (r *run) recordUsage(ctx context.Context, nodeID int64, u llm.Usage) {
@@ -397,7 +460,11 @@ func (r *run) stateSummary(ctx context.Context) (string, error) {
 		if n.State == "deleted" {
 			continue
 		}
-		fmt.Fprintf(&b, "- #%d [%s] %s", n.ID, n.State, payloadField(n.Payload, "title"))
+		state := n.State
+		if n.BlockedReason != "" {
+			state += ": " + n.BlockedReason
+		}
+		fmt.Fprintf(&b, "- #%d [%s] %s", n.ID, state, payloadField(n.Payload, "title"))
 		if res := payloadField(n.Payload, "result"); res != "" {
 			fmt.Fprintf(&b, " -> %s", oneLine(res))
 		}

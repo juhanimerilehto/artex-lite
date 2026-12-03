@@ -72,7 +72,11 @@ func Write(ctx context.Context, w io.Writer, eng *store.Engagement, blobs *recor
 		if n.State == "deleted" {
 			continue
 		}
-		fmt.Fprintf(w, "\n- **#%d %s** (%s)", n.ID, field(n.Payload, "title"), n.State)
+		state := n.State
+		if n.BlockedReason != "" {
+			state += ": " + n.BlockedReason
+		}
+		fmt.Fprintf(w, "\n- **#%d %s** (%s)", n.ID, field(n.Payload, "title"), state)
 		if res := field(n.Payload, "result"); res != "" {
 			fmt.Fprintf(w, ": %s", strings.Join(strings.Fields(res), " "))
 		}

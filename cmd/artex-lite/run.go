@@ -21,9 +21,11 @@ import (
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ratelimit"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/report"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/runlog"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ui"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/version"
 )
 
 // workspace is an opened config + database + engagement.
@@ -97,7 +99,22 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
 
+	if rl, err := runlog.Open(filepath.Join(cfg.DataDir(), "run.log")); err == nil {
+		defer rl.Close()
+		out = io.MultiWriter(out, rl)
+	} else {
+		fmt.Fprintf(out, "warning: run log not saved: %v\n", err)
+	}
+	fmt.Fprintf(out, "--- run started (artex-lite %s) ---\n", version.Version)
+	for _, t := range doctor.FindTools() {
+		if t.Warning != "" {
+			fmt.Fprintf(out, "warning: %s at %s: %s\n", t.Name, t.Path, t.Warning)
+		}
+	}
+
 	var broker *ui.Broker
+	var uiSrv *ui.Server
+	var uiURL string
 	if !*noUI {
 		hub := ui.NewHub()
 		logBuf := ui.NewLogBuffer(400, hub)
@@ -107,6 +124,7 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 			return fmt.Errorf("start UI: %w (use -no-ui to run without it)", err)
 		}
 		defer srv.Close()
+		uiSrv, uiURL = srv, u
 		out = io.MultiWriter(out, logBuf)
 		fmt.Fprintf(out, "UI: %s\n", u)
 	}
@@ -148,6 +166,11 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 		fmt.Fprintf(out, "summary: %s\n", res.Summary)
 	}
 	fmt.Fprintln(out, "next: `artex-lite findings` or `artex-lite report -o report.md`")
+	if uiSrv != nil && res.Reason != "canceled" {
+		uiSrv.Finish()
+		fmt.Fprintf(out, "\nThe UI stays open (read-only) at %s\nPress Enter or Ctrl+C to close it.\n", uiURL)
+		approver.WaitEnter(ctx)
+	}
 	return nil
 }
 
@@ -171,9 +194,13 @@ func cmdFindings(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	for _, f := range findings {
-		ids := make([]string, len(f.Evidence))
-		for i, ev := range f.Evidence {
-			ids[i] = fmt.Sprint(ev.ExchangeID)
+		var ids []string
+		seen := map[int64]bool{}
+		for _, ev := range f.Evidence {
+			if !seen[ev.ExchangeID] {
+				seen[ev.ExchangeID] = true
+				ids = append(ids, fmt.Sprint(ev.ExchangeID))
+			}
 		}
 		fmt.Fprintf(out, "%3d  %-8s  %-9s  %s  (exchanges %s)\n", f.ID, f.Severity, f.Status, f.Title, strings.Join(ids, ", "))
 	}
@@ -288,6 +315,14 @@ func (t *terminalApprover) ask(ctx context.Context, req ui.Request) (line string
 	}
 }
 
+// WaitEnter blocks until a line is typed, stdin ends, or ctx is done.
+func (t *terminalApprover) WaitEnter(ctx context.Context) {
+	select {
+	case <-t.lines:
+	case <-ctx.Done():
+	}
+}
+
 func (t *terminalApprover) Approve(ctx context.Context, nodeID int64, tool string, a guard.Action) guard.Answer {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -350,7 +385,10 @@ func cmdUI(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer ws.Close()
-	srv, u, err := ui.Start(*port, ui.Options{Engagement: ws.eng, Blobs: ws.blobs})
+	hub := ui.NewHub()
+	logBuf := ui.NewLogBuffer(400, hub)
+	logBuf.Load(runlog.Tail(filepath.Join(ws.cfg.DataDir(), "run.log"), 400))
+	srv, u, err := ui.Start(*port, ui.Options{Engagement: ws.eng, Blobs: ws.blobs, Log: logBuf, Hub: hub})
 	if err != nil {
 		return err
 	}

@@ -63,6 +63,14 @@ For a local practice target, OWASP Juice Shop works well:
 (plan, approvals, browser handoffs: answer in the UI or the terminal, whichever is first),
 findings with their highlighted evidence, the exploration graph, exchanges and the audit log,
 updating live. It listens on 127.0.0.1 only and needs the token in the printed link.
+When the run ends, the UI stays open read-only until you press Enter.
+
+Every run appends to `.artex-lite/run.log` in the workspace; `ui` shows it too.
+
+The token budget (`budget.task_tokens`) is checked before every model call. When it is
+reached, the current intent is paused; raise the budget and `run` again to continue.
+If the model declines a task or returns nothing, the intent is marked blocked with the
+model's stop reason, so you can see which work did not happen and why.
 | `doctor` | Shows the config, the database and which optional tools were found |
 | `version` | Prints the version |
 
