@@ -365,6 +365,12 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 		// Canceled: leave the intent for the next run.
 		return errors.Join(r.eng.Settle(context.WithoutCancel(ctx), id, token, "paused", "run canceled"), ctx.Err())
 	}
+	if err != nil && transient(err) {
+		// The provider kept dropping the connection even after retries: keep
+		// the intent for the next run instead of marking it as a dead end.
+		r.logf("[worker #%d] paused: model connection failed after retries: %v%s", id, err, r.usageNote(ctx, id))
+		return r.eng.Settle(ctx, id, token, "paused", "model connection failed; resumes on the next run")
+	}
 	if err != nil {
 		r.logf("[worker #%d] error: %v", id, err)
 		return r.eng.Settle(ctx, id, token, "blocked", err.Error())
@@ -397,6 +403,13 @@ func (r *run) session(ctx context.Context, nodeID int64, system string, tools []
 	m := &meter{inner: r.Provider, base: spent, limit: r.TaskTokens, cap: tokenCap, cacheSeparate: r.CacheSeparate,
 		onCall: func(u llm.Usage) {
 			_ = r.eng.AddUsage(context.WithoutCancel(ctx), nodeID, r.Model, u.InputTokens, u.OutputTokens, u.CacheReadTokens)
+		},
+		onRetry: func(attempt int, err error) {
+			who := "planner"
+			if nodeID != 0 {
+				who = fmt.Sprintf("worker #%d", nodeID)
+			}
+			r.logf("[%s] model connection failed, retrying (%d/%d) in %s: %v", who, attempt, len(retryDelays), retryDelays[attempt-1], err)
 		}}
 	window := r.ContextTokens
 	if window <= 0 {
