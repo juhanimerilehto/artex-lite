@@ -69,6 +69,18 @@ func (b *Blobs) Get(sha string) ([]byte, error) {
 	return os.ReadFile(b.path(sha))
 }
 
+// Size returns the stored size of a blob, or -1 if it is missing.
+func (b *Blobs) Size(sha string) int64 {
+	if len(sha) < 2 {
+		return -1
+	}
+	fi, err := os.Stat(b.path(sha))
+	if err != nil {
+		return -1
+	}
+	return fi.Size()
+}
+
 func (b *Blobs) path(sha string) string { return filepath.Join(b.dir, sha[:2], sha) }
 
 // Recorder sends and records HTTP requests for one engagement.

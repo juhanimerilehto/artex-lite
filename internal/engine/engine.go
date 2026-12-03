@@ -350,6 +350,9 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 	if known := r.knownFindings(ctx); known != "" {
 		task += "\n\n## Already reported (do not report these again)\n" + known
 	}
+	if fetched := r.knownRequests(ctx); fetched != "" {
+		task += "\n\n## Already fetched (search or read these with search_exchange / read_exchange instead of requesting them again)\n" + fetched
+	}
 	term, stop, err := r.session(ctx, id, workerPrompt+"\n\n"+scopeText, tools, r.IntentTurns, task, r.IntentTokens)
 	stopHB()
 	if errors.Is(err, ErrIntentBudget) {
@@ -564,4 +567,30 @@ func kTokens(n int) string {
 		return fmt.Sprintf("%.1fk", float64(n)/1e3)
 	}
 	return fmt.Sprint(n)
+}
+
+// maxKnownRequests bounds the "already fetched" list in a worker's task.
+const maxKnownRequests = 40
+
+// knownRequests lists the latest recorded request per method and URL, so a
+// worker searches what earlier workers fetched (a spec, a bundle, a login
+// response with its token) instead of fetching it again.
+func (r *run) knownRequests(ctx context.Context) string {
+	refs, err := r.eng.RecentRequests(ctx, maxKnownRequests)
+	if err != nil || len(refs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, x := range refs {
+		size := ""
+		if n := r.blobs.Size(x.RespBodySHA); n >= 0 {
+			size = fmt.Sprintf(", %d bytes", n)
+		}
+		u := x.URL
+		if len(u) > 160 {
+			u = u[:157] + "..."
+		}
+		fmt.Fprintf(&b, "- exchange %d: %s %s -> %d%s\n", x.ID, x.Method, u, x.Status, size)
+	}
+	return b.String()
 }
