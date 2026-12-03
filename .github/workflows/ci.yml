@@ -23,6 +23,9 @@ jobs:
           go-version-file: go.mod
       - name: Verify modules
         run: go mod verify
+      - name: Format
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: Vet
         run: go vet ./...
       - name: Test

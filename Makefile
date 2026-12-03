@@ -18,6 +18,7 @@ cross:
 	$(GOENV) GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o dist/artex-lite-windows-amd64.exe ./cmd/artex-lite
 	$(GOENV) GOOS=linux   GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o dist/artex-lite-linux-amd64 ./cmd/artex-lite
 	$(GOENV) GOOS=linux   GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o dist/artex-lite-linux-arm64 ./cmd/artex-lite
+	$(GOENV) GOOS=darwin  GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o dist/artex-lite-darwin-amd64 ./cmd/artex-lite
 	$(GOENV) GOOS=darwin  GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o dist/artex-lite-darwin-arm64 ./cmd/artex-lite
 
 clean:

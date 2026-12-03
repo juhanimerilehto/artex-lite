@@ -1,7 +1,8 @@
 # ARTEX Lite: design decisions
 
-The full analysis and design live in the project doc "ARTEX Lite — Analysis and Design".
-This file records the decisions the code depends on.
+This file records the decisions the code depends on. Each invariant is covered by tests;
+the security ones by the regression suite in `internal/engine/security_test.go`.
+The evaluation behind the later ones is in [REPORT.md](REPORT.md).
 
 ## Shape
 
@@ -36,8 +37,8 @@ This file records the decisions the code depends on.
    proxy variables pointing at the scope proxy, a timeout, and their output becomes an `exec`
    exchange. Commands run in the workspace's work directory: output-file flags
    (`-o`, `-oA`, `--output`, `-D`, `-c`, `-srd`, ...) may only name relative paths inside
-   it, and `..` is refused in any non-URL argument. Lab mode: offered, asked once per program. Engagement mode: only with
-   `-allow-shell`, asked every call. Residual risk: a tool that ignores proxy variables and
+   it, and `..` is refused in any non-URL argument. Lab mode: offered, asked once per
+   program. Engagement mode: only with `-allow-shell`, asked every call. Residual risk: a tool that ignores proxy variables and
    discovers new targets itself is limited only by the argument check.
 8. **Quiet by default**: `requests_per_second` (default 5 per target host, bursts of 20) paces
    the HTTP tool, the browser proxy and the command proxy.
@@ -57,7 +58,6 @@ This file records the decisions the code depends on.
     CSP, `X-Frame-Options: DENY`, `no-store`. Target content is always rendered escaped.
     Approvals and handoffs go to the terminal and the UI at once; the first answer wins, and
     lines typed while nothing was asked are discarded so they cannot answer a later question.
-
 13. **Honest outcomes.** A provider wrapper (`internal/engine/meter.go`) records each reply's
     stop reason and enforces the token budget before every model call. A `refusal` stop or
     an empty reply marks the intent `blocked` with that reason (shown to the planner, in the
@@ -76,36 +76,29 @@ This file records the decisions the code depends on.
     URL contains a string, one per distinct body) and `read_exchange` (a byte range) read
     the store, so large files are not downloaded again. Norma compaction clears old tool
     outputs once a session passes ~60% of `context_tokens` minus the summary reserve
-    (default 32,000). `intent_tokens` (default 150,000)
-    caps one worker session: the intent ends `exhausted` and the run goes on, so one task
-    cannot spend the whole budget. The planner is told not to queue an exhausted task again
-    in the same form.
-15b. **Workers know what was fetched.** Each worker's task lists the latest recorded
+    (default 32,000). `intent_tokens` (default 150,000) caps one worker session: the intent
+    ends `exhausted` and the run goes on, so one task cannot spend the whole budget. The
+    planner is told not to queue an exhausted task again in the same form.
+16. **Workers know what was fetched.** Each worker's task lists the latest recorded
     request per method and URL (up to 40, with exchange id, status and size), so it searches
     a stored spec, bundle or login response instead of requesting it again.
-16. **Evidence once per exchange.** The report and the UI group a finding's quotes by
+17. **Evidence once per exchange.** The report and the UI group a finding's quotes by
     exchange and show one excerpt that contains every quote, each one marked.
-17. **Spend is visible.** Every model call is stored with its node, its input (including
+18. **Spend is visible.** Every model call is stored with its node, its input (including
     cache hits, normalized across providers: Anthropic reports cache reads separately) and
     its output; the report, the UI and the run log show calls, input, cached input and
     output per intent and for the planner. Budgets count all input. Local
     decoding (`decode`: base64, base64url, URL, hex, JWT) is an internal tool, so workers do
     not reach for interpreters or approval prompts to read a token.
 
-## Implementation order
+## Storage and upgrades
 
-1. Skeleton and supply-chain baseline: done.
-2. SQLite store and scope gate: done.
-3. Headless engine and CLI `run` with Norma, the HTTP tool and the CDP browser tool: done.
-4. Guard hardening: address tricks, `run_command` with built-in deny rules, quiet rate limit,
-   and a security regression suite that attacks the gate through every tool: done.
-5. Minimal web UI: done. Per-tool manifests were dropped: `run_command` with the allow list
-   and argument checks covers nmap, httpx, nuclei and ffuf.
-6. Fixes from the first live runs (Claude and GLM against Juice Shop): honest stop
-   reasons, budget before every call, no duplicate findings, output-path guard, exchange
-   search/read, bounded context, per-intent cap, grouped evidence: done.
-7. Context economy from the second GLM run: store-only fetches (`preview: 0`), search across
-   stored responses, 32k context default, no re-queuing of exhausted intents: done.
-8. Measurement: token use per intent and planner (report, UI, run log); local `decode` tool: done.
-9. Model calls survive dropped connections: retried, then paused: done.
-10. Workers see the already-fetched list: done.
+The schema version is `PRAGMA user_version`. A new database gets `schema.sql` (always the
+latest version); an older one is upgraded on open by the numbered steps in
+`store.migrations`, inside one transaction. A database newer than the binary is refused.
+
+## History
+
+Built in ten steps, each one a squashed commit on `main` (#1–#10). Steps 6–10 came from
+live runs against OWASP Juice Shop; see [REPORT.md](REPORT.md) and
+[CHANGELOG.md](../CHANGELOG.md).
