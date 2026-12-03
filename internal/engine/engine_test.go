@@ -219,6 +219,13 @@ func TestEndToEnd(t *testing.T) {
 	if n, _ := f.eng.TotalTokens(ctx); n == 0 {
 		t.Fatal("no token usage recorded")
 	}
+	// Usage is stored per model call: 7 scripted worker turns, 4 planner turns.
+	if u, _ := f.eng.NodeUsage(ctx, intents[0].ID); u.Calls != 7 || u.InputTokens != 700 || u.OutputTokens != 70 {
+		t.Fatalf("worker usage = %+v, want 7 calls of 100 in / 10 out", u)
+	}
+	if u, _ := f.eng.NodeUsage(ctx, 0); u.Calls != 4 {
+		t.Fatalf("planner usage = %+v, want 4 calls", u)
+	}
 	if info, _ := f.eng.Info(ctx); info.State != "done" {
 		t.Fatalf("engagement state = %s", info.State)
 	}

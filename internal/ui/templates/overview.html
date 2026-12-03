@@ -9,6 +9,7 @@
     <div><dt>Findings</dt><dd>{{len .Findings}}</dd></div>
     <div><dt>Tool calls</dt><dd>{{.Calls}}</dd></div>
     <div><dt>LLM tokens</dt><dd>{{.Tokens}}</dd></div>
+    {{with .Planner}}{{if .Calls}}<div><dt>Planner</dt><dd>{{.Calls}} calls · {{k .InputTokens}} in ({{k .CacheRead}} cached) / {{k .OutputTokens}} out</dd></div>{{end}}{{end}}
   </dl>
 </section>
 
@@ -66,6 +67,7 @@
   <ol class="intents">
     {{range .Intents}}
     <li id="intent-{{.ID}}"><span class="state state-{{.State}}">{{.State}}</span> <strong>#{{.ID}}</strong> {{.Title}}
+      {{with .Usage}}{{if .Calls}}<span class="tokens">{{.Calls}} calls · {{k .InputTokens}} in ({{k .CacheRead}} cached) / {{k .OutputTokens}} out</span>{{end}}{{end}}
       {{if .Reason}}<p class="result blocked-reason">{{.Reason}}</p>{{end}}
       {{if .Result}}<p class="result">{{.Result}}</p>{{end}}</li>
     {{end}}

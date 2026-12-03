@@ -76,8 +76,8 @@ func TestFindingsWithEvidence(t *testing.T) {
 func TestUsageTotals(t *testing.T) {
 	_, e, _ := setup(t)
 	ctx := context.Background()
-	e.AddUsage(ctx, 0, "m", 100, 20)
-	e.AddUsage(ctx, 0, "m", 5, 5)
+	e.AddUsage(ctx, 0, "m", 100, 20, 0)
+	e.AddUsage(ctx, 0, "m", 5, 5, 0)
 	if n, _ := e.TotalTokens(ctx); n != 130 {
 		t.Fatalf("total = %d", n)
 	}

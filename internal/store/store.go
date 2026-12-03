@@ -22,7 +22,7 @@ import (
 var schemaV1 string
 
 // SchemaVersion is the schema version this build writes.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Store is an open workspace database.
 type Store struct {
@@ -52,6 +52,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
+// migrations[n] upgrades a database from schema v(n-1) to vn. A new database
+// gets schema.sql, which is always the latest version.
+var migrations = map[int]string{
+	2: `ALTER TABLE llm_usage ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0;`,
+}
+
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
@@ -78,8 +84,16 @@ func (s *Store) migrate(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, schemaV1); err != nil {
-		return fmt.Errorf("apply schema v1: %w", err)
+	if v == 0 {
+		if _, err := tx.ExecContext(ctx, schemaV1); err != nil {
+			return fmt.Errorf("apply schema: %w", err)
+		}
+	} else {
+		for next := v + 1; next <= SchemaVersion; next++ {
+			if _, err := tx.ExecContext(ctx, migrations[next]); err != nil {
+				return fmt.Errorf("migrate to schema v%d: %w", next, err)
+			}
+		}
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, SchemaVersion)); err != nil {
 		return err
