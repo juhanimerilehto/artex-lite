@@ -8,6 +8,8 @@
 //	Internal  graph writes that touch no target          always allowed
 //	Read      requests that should not change state      allowed (scope still applies)
 //	Write     requests that may change target state      lab mode: allowed; engagement mode: ask
+//	Exec      external commands (run_command)           lab mode: ask once per program;
+//	                                                     engagement mode: ask every call
 //
 // An operator answer of "always" allows the same tool + action + host for the
 // rest of the run.
@@ -37,10 +39,11 @@ const (
 	Internal Class = iota
 	Read
 	Write
+	Exec
 )
 
 func (c Class) String() string {
-	return [...]string{"internal", "read", "write"}[c]
+	return [...]string{"internal", "read", "write", "exec"}[c]
 }
 
 // Action describes one call for the policy and for the operator.
@@ -48,6 +51,10 @@ type Action struct {
 	Class   Class
 	Key     string // what an "always" answer covers, e.g. "http_request POST 127.0.0.1"
 	Summary string // one line shown to the operator
+	// Deny, when set, refuses the call before any approval is asked;
+	// DenyBy says who decided ("rule" for built-in policy, "scope" for the gate).
+	Deny   string
+	DenyBy string
 }
 
 // Classifier maps a tool input to its Action.
@@ -99,7 +106,7 @@ func (g *Guard) decide(ctx context.Context, nodeID int64, toolName string, a Act
 		return true, "rule", "internal graph write"
 	case a.Class == Read:
 		return true, "rule", "read-only request"
-	case g.mode == scope.ModeLab:
+	case a.Class == Write && g.mode == scope.ModeLab:
 		return true, "rule", "lab mode allows state-changing requests"
 	}
 	g.mu.Lock()
@@ -108,7 +115,11 @@ func (g *Guard) decide(ctx context.Context, nodeID int64, toolName string, a Act
 	if remembered {
 		return true, "human", "operator allowed always: " + a.Key
 	}
-	switch g.approver.Approve(ctx, nodeID, toolName, a) {
+	answer := g.approver.Approve(ctx, nodeID, toolName, a)
+	if answer == Yes && a.Class == Exec && g.mode == scope.ModeLab {
+		answer = Always // lab mode: one approval per program
+	}
+	switch answer {
 	case Always:
 		g.mu.Lock()
 		g.always[a.Key] = true
@@ -143,6 +154,11 @@ func (g *Guard) Wrap(t tool.CoreTool, nodeID int64, classify Classifier) tool.Co
 				call.Decision, call.DecidedBy, call.Reason, call.FinishedAt = "deny", "system", "invalid input: "+err.Error(), g.now()
 				g.audit(ctx, call)
 				return tool.Errorf("invalid input: " + err.Error()), nil
+			}
+			if a.Deny != "" {
+				call.Decision, call.DecidedBy, call.Reason, call.FinishedAt = "deny", a.DenyBy, a.Deny, g.now()
+				g.audit(ctx, call)
+				return tool.Errorf("Refused: " + a.Deny + ". Do not try to get around this; choose another approach."), nil
 			}
 			allow, by, reason := g.decide(ctx, nodeID, t.Name(), a)
 			call.DecidedBy, call.Reason = by, reason

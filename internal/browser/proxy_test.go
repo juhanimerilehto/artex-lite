@@ -61,7 +61,7 @@ func TestProxyEnforcesScope(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var blocked []string
-	p, err := StartProxy(gate, func(target, _ string) { mu.Lock(); blocked = append(blocked, target); mu.Unlock() })
+	p, err := StartProxy(gate, nil, func(target, _ string) { mu.Lock(); blocked = append(blocked, target); mu.Unlock() })
 	if err != nil {
 		t.Fatal(err)
 	}

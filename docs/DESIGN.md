@@ -22,18 +22,31 @@ This file records the decisions the code depends on.
    addresses are denied unless a CIDR include rule names them explicitly.
    A hostname that resolves to a loopback or private address is denied unless a
    CIDR include rule covers that address.
-5. **Lab mode** (`mode = "lab"`): include rules may only name loopback or private
-   ranges or hostnames, and every resolved address must be loopback or private.
-   In lab mode the shell tool is available (approval per new command prefix);
-   in engagement mode it stays off unless `--allow-shell` is given, with per-call approval.
-6. **Full browser** for authenticated testing: the user's installed Chrome/Edge over CDP,
+5. **Lab mode** (`mode = "lab"`): include rules may only name loopback, private or
+   carrier-grade NAT ranges or hostnames, and every resolved address must be one of those.
+6. **Address tricks are refused**: numeric host forms (`2130706433`, `127.1`, `0x7f.0.0.1`),
+   IPv6 that embeds a forbidden IPv4 (NAT64 `64:ff9b::/96`, 6to4 `2002::/16`), IPv6 zones.
+   CGNAT (`100.64.0.0/10`) counts as inward.
+7. **Commands** (`run_command`, `internal/cmdpolicy`) run as an argument list with no shell.
+   A built-in deny list in code (shells, interpreters, program runners, destructive and
+   system tools, package managers, remote shells, brute forcing, mass scanners) cannot be
+   overridden; other programs need the allow list (`[exec] allow` extends it). Every target
+   argument (URL, IP, host:port, CIDR, resolvable host) must pass the gate; target-list and
+   random-target flags are refused. Commands get a minimal environment (no API keys) with all
+   proxy variables pointing at the scope proxy, a timeout, and their output becomes an `exec`
+   exchange. Lab mode: offered, asked once per program. Engagement mode: only with
+   `-allow-shell`, asked every call. Residual risk: a tool that ignores proxy variables and
+   discovers new targets itself is limited only by the argument check.
+8. **Quiet by default**: `requests_per_second` (default 5 per target host, bursts of 20) paces
+   the HTTP tool, the browser proxy and the command proxy.
+9. **Full browser** for authenticated testing: the user's installed Chrome/Edge over CDP,
    a dedicated profile, all traffic through an in-process forward proxy that dials via
    the scope gate (`--proxy-server`, `--proxy-bypass-list=<-loopback>`, QUIC off). Exchanges
    are captured from CDP network events, so no MITM certificate authority is needed.
-7. **Approval policy** (`internal/guard`): graph writes and GET/HEAD/OPTIONS are allowed;
+10. **Approval policy** (`internal/guard`): graph writes and GET/HEAD/OPTIONS are allowed;
    other methods are allowed in lab mode and asked in engagement mode ([y]es, [a]lways for
    tool+method+host, [N]o). The first plan always needs the operator's approval.
-8. **Findings are verified or rejected.** `report_finding` is accepted only when every
+11. **Findings are verified or rejected.** `report_finding` is accepted only when every
    quote occurs verbatim in its exchange's stored response; there are no unverified candidates.
 
 ## Implementation order
@@ -41,5 +54,6 @@ This file records the decisions the code depends on.
 1. Skeleton and supply-chain baseline: done.
 2. SQLite store and scope gate: done.
 3. Headless engine and CLI `run` with Norma, the HTTP tool and the CDP browser tool: done.
-4. Guard hardening: approval policy, budgets on by default, hash-chained audit.
+4. Guard hardening: address tricks, `run_command` with built-in deny rules, quiet rate limit,
+   and a security regression suite that attacks the gate through every tool: done.
 5. Optional tool manifests (nmap, httpx, nuclei, ffuf) and the minimal web UI.

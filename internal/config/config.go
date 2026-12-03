@@ -36,9 +36,13 @@ type Config struct {
 		APIKeyEnv string `toml:"api_key_env"`
 	} `toml:"llm"`
 	Budget struct {
-		TaskTokens  int `toml:"task_tokens"`
-		IntentTurns int `toml:"intent_turns"`
+		TaskTokens        int     `toml:"task_tokens"`
+		IntentTurns       int     `toml:"intent_turns"`
+		RequestsPerSecond float64 `toml:"requests_per_second"`
 	} `toml:"budget"`
+	Exec struct {
+		Allow []string `toml:"allow"`
+	} `toml:"exec"`
 
 	// Dir is the directory the file was loaded from.
 	Dir string `toml:"-"`
@@ -46,8 +50,9 @@ type Config struct {
 
 // Defaults applied when the file leaves a value out.
 const (
-	DefaultTaskTokens  = 300_000
-	DefaultIntentTurns = 40
+	DefaultTaskTokens        = 300_000
+	DefaultIntentTurns       = 40
+	DefaultRequestsPerSecond = 5 // "quiet": per target host, bursts of 20 allowed
 )
 
 // Load reads and validates the config file at path.
@@ -86,6 +91,9 @@ func (c *Config) applyDefaults() {
 	if c.Budget.IntentTurns == 0 {
 		c.Budget.IntentTurns = DefaultIntentTurns
 	}
+	if c.Budget.RequestsPerSecond == 0 {
+		c.Budget.RequestsPerSecond = DefaultRequestsPerSecond
+	}
 	if c.LLM.APIKeyEnv == "" {
 		switch c.LLM.Provider {
 		case "openai":
@@ -106,7 +114,7 @@ func (c *Config) validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("llm.provider %q is not supported (anthropic, openai, ollama)", c.LLM.Provider))
 	}
-	if c.Budget.TaskTokens < 0 || c.Budget.IntentTurns < 0 {
+	if c.Budget.TaskTokens < 0 || c.Budget.IntentTurns < 0 || c.Budget.RequestsPerSecond < 0 {
 		errs = append(errs, errors.New("budget values must be positive"))
 	}
 	return errors.Join(errs...)
@@ -158,7 +166,14 @@ base_url = ""            # optional, e.g. http://localhost:11434 for ollama
 [budget]
 task_tokens = %d
 intent_turns = %d
-`, name, mode, includeHint, DefaultTaskTokens, DefaultIntentTurns)
+requests_per_second = %d   # per target host; short bursts are allowed
+
+[exec]
+# Extra programs run_command may use, beyond the built-in allow list
+# (nmap, httpx, nuclei, ffuf, curl, ...). Shells, interpreters and
+# destructive tools stay blocked whatever is listed here.
+allow = []
+`, name, mode, includeHint, DefaultTaskTokens, DefaultIntentTurns, DefaultRequestsPerSecond)
 }
 
 // WriteTemplate creates dir/artex-lite.toml; it refuses to overwrite.

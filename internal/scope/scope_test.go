@@ -214,3 +214,45 @@ func TestRedirectOffScopeIsDenied(t *testing.T) {
 		t.Fatalf("err = %v, want the redirect hop to be denied", err)
 	}
 }
+
+func TestAddressTricks(t *testing.T) {
+	r := &fakeResolver{answers: map[string][]string{
+		"nat64.example.com":     {"64:ff9b::a00:5"}, // NAT64 of 10.0.0.5
+		"sixtofour.example.com": {"2002:7f00:1::1"}, // 6to4 of 127.0.0.1
+		"cgnat.example.com":     {"100.100.1.1"},
+		"public6.example.com":   {"2606:4700::6810:84e5"},
+		"rebind.example.com":    {"93.184.216.34", "::ffff:127.0.0.1"},
+	}}
+	g := mustGate(t, Spec{Include: []string{"*.example.com"}}, r)
+	for target, want := range map[string]string{
+		"2130706433":            "non-standard",
+		"127.1":                 "non-standard",
+		"0x7f.0.0.1":            "non-standard",
+		"0177.0.0.1":            "non-standard",
+		"0x7f000001":            "non-standard",
+		"nat64.example.com":     "embeds 10.0.0.5",
+		"sixtofour.example.com": "embeds 127.0.0.1",
+		"cgnat.example.com":     "resolves inward",
+		"rebind.example.com":    "resolves inward",
+		"[::7f00:1]":            "outside every included range", // IPv4-compatible form, never loopback
+		"[64:ff9b::a9fe:a9fe]":  "embeds 169.254.169.254",
+	} {
+		d := g.Check(context.Background(), target)
+		if d.Allowed || !strings.Contains(d.Reason, want) {
+			t.Errorf("Check(%q) = %v, want a denial containing %q", target, d, want)
+		}
+	}
+	if d := g.Check(context.Background(), "public6.example.com"); !d.Allowed {
+		t.Errorf("plain public IPv6 denied: %v", d)
+	}
+	// A host that only looks numeric in one label is still a name.
+	if d := g.Check(context.Background(), "1.example.com"); d.Reason == "" || strings.Contains(d.Reason, "non-standard") {
+		t.Errorf("1.example.com treated as numeric: %v", d)
+	}
+}
+
+func TestLabAcceptsCGNATRange(t *testing.T) {
+	if _, err := New(Spec{Mode: ModeLab, Include: []string{"100.64.0.0/10"}}, &fakeResolver{}); err != nil {
+		t.Fatalf("CGNAT range refused in lab mode: %v", err)
+	}
+}

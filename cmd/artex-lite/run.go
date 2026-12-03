@@ -18,6 +18,7 @@ import (
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/doctor"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/engine"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ratelimit"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/report"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
@@ -68,6 +69,7 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 	maxRounds := fs.Int("max-rounds", 30, "max planner rounds")
 	noBrowser := fs.Bool("no-browser", false, "do not offer the browser tools")
 	headless := fs.Bool("headless", false, "run the browser without a window (no operator handoff)")
+	allowShell := fs.Bool("allow-shell", false, "engagement mode: offer run_command (asked every call); lab mode always offers it")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -93,12 +95,13 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 	defer stop()
 
 	lab := gate.Mode() == scope.ModeLab
+	limiter := ratelimit.New(cfg.Budget.RequestsPerSecond, 20)
 	var br *browser.Browser
 	if !*noBrowser {
 		if exe := doctor.FindBrowser(); exe != "" {
 			br = browser.New(ws.eng, gate, ws.blobs, browser.Options{
 				ExecPath: exe, ProfileDir: filepath.Join(cfg.DataDir(), "browser-profile"),
-				Headless: *headless, InsecureTLS: lab,
+				Headless: *headless, InsecureTLS: lab, Limiter: limiter,
 				Logf: func(f string, a ...any) { fmt.Fprintf(out, f+"\n", a...) },
 			})
 			defer br.Close()
@@ -111,7 +114,9 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 	fmt.Fprintln(out, "Ctrl+C pauses the run; run again to continue.")
 	res, err := engine.Run(ctx, engine.Config{
 		Engagement: ws.eng, Gate: gate, Blobs: ws.blobs,
-		Recorder: recorder.New(ws.eng, gate, ws.blobs, recorder.Options{InsecureTLS: lab}),
+		Recorder:  recorder.New(ws.eng, gate, ws.blobs, recorder.Options{InsecureTLS: lab, Limiter: limiter}),
+		AllowExec: *allowShell, ExecAllow: cfg.Exec.Allow, Limiter: limiter,
+		WorkDir:  filepath.Join(cfg.DataDir(), "work"),
 		Provider: provider, Model: cfg.LLM.Model,
 		Approver: approver, Operator: approver, Browser: br,
 		Log:     out,
@@ -232,7 +237,11 @@ func (t *terminalApprover) Approve(_ context.Context, nodeID int64, tool string,
 	if tool == "plan" {
 		fmt.Fprintf(t.out, "\n[approve] The planner wants to %s\nProceed? [y/N] ", a.Summary)
 	} else {
-		fmt.Fprintf(t.out, "\n[approve] worker #%d wants to %s (%s, may change target state)\nAllow? [y]es / [a]lways for %q / [N]o: ", nodeID, a.Summary, tool, a.Key)
+		what := "may change target state"
+		if a.Class == guard.Exec {
+			what = "runs a program on this machine"
+		}
+		fmt.Fprintf(t.out, "\n[approve] worker #%d wants to %s (%s, %s)\nAllow? [y]es / [a]lways for %q / [N]o: ", nodeID, a.Summary, tool, what, a.Key)
 	}
 	line, _ := t.in.ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(line)) {
