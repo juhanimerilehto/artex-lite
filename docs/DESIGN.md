@@ -63,7 +63,9 @@ This file records the decisions the code depends on.
     an empty reply marks the intent `blocked` with that reason (shown to the planner, in the
     UI and in the report) instead of `done`; a planner refusal ends the run as
     `planner_declined`. A budget stop pauses the current intent, and the next run reopens
-    paused intents.
+    paused intents. A model reply cut off by a dropped connection is re-sent (after 2, 5
+    and 15 s; replies are buffered, so the agent never sees half of one); if the provider
+    keeps failing, the intent is paused, not blocked.
 14. **No duplicate findings.** Workers see the findings already reported, and
     `report_finding` refuses a finding whose evidence uses the same request (method + URL)
     as an existing one unless the worker marks it `distinct`.
@@ -102,3 +104,4 @@ This file records the decisions the code depends on.
 7. Context economy from the second GLM run: store-only fetches (`preview: 0`), search across
    stored responses, 32k context default, no re-queuing of exhausted intents: done.
 8. Measurement: token use per intent and planner (report, UI, run log); local `decode` tool: done.
+9. Model calls survive dropped connections: retried, then paused: done.
