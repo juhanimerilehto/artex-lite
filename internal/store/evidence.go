@@ -396,6 +396,45 @@ func (e *Engagement) TotalTokens(ctx context.Context) (int, error) {
 	return n, err
 }
 
+// Usage is the model use of one node; NodeID 0 is the planner.
+type Usage struct {
+	NodeID       int64
+	Calls        int
+	InputTokens  int
+	OutputTokens int
+}
+
+// Total is input plus output tokens.
+func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
+
+// UsageByNode returns the model use per node, the planner (NodeID 0) first,
+// then by node id.
+func (e *Engagement) UsageByNode(ctx context.Context) ([]Usage, error) {
+	rows, err := e.s.db.QueryContext(ctx, `SELECT COALESCE(node_id, 0), COUNT(*), SUM(input_tokens), SUM(output_tokens)
+FROM llm_usage WHERE engagement_id = ? GROUP BY COALESCE(node_id, 0) ORDER BY 1`, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Usage
+	for rows.Next() {
+		var u Usage
+		if err := rows.Scan(&u.NodeID, &u.Calls, &u.InputTokens, &u.OutputTokens); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// NodeUsage returns the model use of one node (0: the planner).
+func (e *Engagement) NodeUsage(ctx context.Context, nodeID int64) (Usage, error) {
+	u := Usage{NodeID: nodeID}
+	err := e.s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0)
+FROM llm_usage WHERE engagement_id = ? AND COALESCE(node_id, 0) = ?`, e.ID, nodeID).Scan(&u.Calls, &u.InputTokens, &u.OutputTokens)
+	return u, err
+}
+
 func nullID(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }
 
 func nonNil(m map[string][]string) map[string][]string {

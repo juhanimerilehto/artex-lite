@@ -224,6 +224,7 @@ type intentRow struct {
 	State  string
 	Reason string
 	Result string
+	Usage  store.Usage
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
@@ -234,13 +235,19 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	intents, _ := eng.Nodes(ctx, "intent")
+	usage := map[int64]store.Usage{}
+	if all, err := eng.UsageByNode(ctx); err == nil {
+		for _, u := range all {
+			usage[u.NodeID] = u
+		}
+	}
 	var rows []intentRow
 	for _, n := range intents {
 		if n.State == "deleted" {
 			continue
 		}
 		rows = append(rows, intentRow{ID: n.ID, Title: payloadString(n.Payload, "title"), State: n.State,
-			Reason: n.BlockedReason, Result: payloadString(n.Payload, "result")})
+			Reason: n.BlockedReason, Result: payloadString(n.Payload, "result"), Usage: usage[n.ID]})
 	}
 	findings, _ := eng.Findings(ctx)
 	tokens, _ := eng.TotalTokens(ctx)
@@ -259,7 +266,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		logLines = s.opt.Log.Tail(40)
 	}
 	s.render(w, "overview.html", "overview", info.Name, map[string]any{
-		"Info": info, "Intents": rows, "Findings": findings, "Tokens": tokens, "Calls": len(calls),
+		"Info": info, "Intents": rows, "Findings": findings, "Tokens": tokens, "Planner": usage[0], "Calls": len(calls),
 		"Recent": recent, "Pending": pending, "Log": logLines, "Live": s.opt.Log != nil,
 	})
 }
@@ -429,4 +436,13 @@ var funcs = template.FuncMap{
 	"split": func(s string) []string { return strings.Split(s, "\n") },
 	"trim":  strings.TrimSpace,
 	"mark":  evidence.Mark, // escapes everything, then marks each quote
+	"k": func(n int) string { // 950, 12.3k, 1.20M
+		switch {
+		case n >= 1_000_000:
+			return fmt.Sprintf("%.2fM", float64(n)/1e6)
+		case n >= 1000:
+			return fmt.Sprintf("%.1fk", float64(n)/1e3)
+		}
+		return fmt.Sprint(n)
+	},
 }

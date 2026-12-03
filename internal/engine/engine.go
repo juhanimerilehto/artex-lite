@@ -335,7 +335,7 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 		}
 	}()
 
-	tools := []tool.CoreTool{r.httpTool(id), r.searchExchangeTool(id), r.readExchangeTool(id),
+	tools := []tool.CoreTool{r.httpTool(id), r.searchExchangeTool(id), r.readExchangeTool(id), r.decodeTool(id),
 		r.recordAssetTool(id), r.recordFactTool(id), r.reportFindingTool(id)}
 	if r.Browser != nil {
 		tools = append(tools, r.browserTools(id)...)
@@ -353,11 +353,11 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 	stopHB()
 	if errors.Is(err, ErrIntentBudget) {
 		reason := fmt.Sprintf("intent token cap reached (%d)", r.IntentTokens)
-		r.logf("[worker #%d] exhausted: %s", id, reason)
+		r.logf("[worker #%d] exhausted: %s%s", id, reason, r.usageNote(ctx, id))
 		return r.eng.Settle(ctx, id, token, "exhausted", reason)
 	}
 	if errors.Is(err, ErrBudget) {
-		r.logf("[worker #%d] paused: token budget reached", id)
+		r.logf("[worker #%d] paused: token budget reached%s", id, r.usageNote(context.WithoutCancel(ctx), id))
 		return errors.Join(r.eng.Settle(context.WithoutCancel(ctx), id, token, "paused", "token budget reached"), ErrBudget)
 	}
 	if err != nil && ctx.Err() != nil {
@@ -382,9 +382,9 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 		state, reason = "blocked", "model returned no result (stop reason: "+stopName(stop)+")"
 	}
 	if reason != "" {
-		r.logf("[worker #%d] %s: %s", id, state, reason)
+		r.logf("[worker #%d] %s: %s%s", id, state, reason, r.usageNote(ctx, id))
 	} else {
-		r.logf("[worker #%d] %s: %s", id, state, oneLine(result))
+		r.logf("[worker #%d] %s%s: %s", id, state, r.usageNote(ctx, id), oneLine(result))
 	}
 	return r.eng.Settle(ctx, id, token, state, reason)
 }
@@ -535,4 +535,24 @@ func asDenied(err error) *scope.DeniedError {
 		return d
 	}
 	return nil
+}
+
+// usageNote is " (N calls, Xk in / Yk out)" for a node, for the run log.
+func (r *run) usageNote(ctx context.Context, nodeID int64) string {
+	u, err := r.eng.NodeUsage(ctx, nodeID)
+	if err != nil || u.Calls == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%d calls, %s in / %s out)", u.Calls, kTokens(u.InputTokens), kTokens(u.OutputTokens))
+}
+
+// kTokens prints a token count compactly: 950, 12.3k, 1.20M.
+func kTokens(n int) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.2fM", float64(n)/1e6)
+	case n >= 1000:
+		return fmt.Sprintf("%.1fk", float64(n)/1e3)
+	}
+	return fmt.Sprint(n)
 }

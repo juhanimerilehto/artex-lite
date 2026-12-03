@@ -73,7 +73,9 @@ reached, the current intent is paused; raise the budget and `run` again to conti
 run moves on. Long responses reach the model in part only; it fetches large files without
 a preview and searches stored responses (one, or all whose URL matches) instead of fetching
 them again. `budget.context_tokens` (default 32,000) sets when old tool output is dropped
-from the prompt. Commands write files only inside the workspace.
+from the prompt. Commands write files only inside the workspace. The report's "Token use"
+table, the UI and the run log show model calls and input/output tokens per task and for
+the planner, so you can see where the budget went.
 If the model declines a task or returns nothing, the intent is marked blocked with the
 model's stop reason, so you can see which work did not happen and why.
 | `doctor` | Shows the config, the database and which optional tools were found |

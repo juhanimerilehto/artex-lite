@@ -63,3 +63,4 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 @media (prefers-color-scheme: dark) { .graph .finding rect { fill: #3a1d1b; } }
 .graph a:hover rect { stroke-width: 3; }
 .blocked-reason { color: var(--warn); font-weight: 600; }
+.tokens { color: var(--muted, #777); font-size: .85em; margin-left: .5em; font-variant-numeric: tabular-nums; }

@@ -82,6 +82,9 @@ func Write(ctx context.Context, w io.Writer, eng *store.Engagement, blobs *recor
 			fmt.Fprintf(w, ": %s", strings.Join(strings.Fields(res), " "))
 		}
 	}
+	if err := writeUsage(ctx, w, eng, intents); err != nil {
+		return err
+	}
 	denied := deniedCalls(calls)
 	if len(denied) > 0 {
 		fmt.Fprintf(w, "\n\n## Blocked actions (%d)\n\n", len(denied))
@@ -160,4 +163,47 @@ func field(raw []byte, key string) string {
 	}
 	v, _ := m[key].(string)
 	return v
+}
+
+// writeUsage prints model use per planner and intent, to show where tokens
+// went: input (context re-sent each call) versus output (incl. reasoning).
+func writeUsage(ctx context.Context, w io.Writer, eng *store.Engagement, intents []store.Node) error {
+	usage, err := eng.UsageByNode(ctx)
+	if err != nil || len(usage) == 0 {
+		return err
+	}
+	title := map[int64]string{}
+	state := map[int64]string{}
+	for _, n := range intents {
+		title[n.ID] = field(n.Payload, "title")
+		state[n.ID] = n.State
+	}
+	var total store.Usage
+	for _, u := range usage {
+		total.Calls += u.Calls
+		total.InputTokens += u.InputTokens
+		total.OutputTokens += u.OutputTokens
+	}
+	fmt.Fprintf(w, "\n\n## Token use\n\n")
+	fmt.Fprintln(w, "| Who | State | Calls | Input | Output | Per call | Share |\n|---|---|--:|--:|--:|--:|--:|")
+	row := func(who, st string, u store.Usage) {
+		per := 0
+		if u.Calls > 0 {
+			per = u.Total() / u.Calls
+		}
+		share := 0.0
+		if total.Total() > 0 {
+			share = 100 * float64(u.Total()) / float64(total.Total())
+		}
+		fmt.Fprintf(w, "| %s | %s | %d | %d | %d | %d | %.0f%% |\n", cell(who), st, u.Calls, u.InputTokens, u.OutputTokens, per, share)
+	}
+	for _, u := range usage {
+		if u.NodeID == 0 {
+			row("Planner", "", u)
+			continue
+		}
+		row(fmt.Sprintf("#%d %s", u.NodeID, title[u.NodeID]), state[u.NodeID], u)
+	}
+	row("**Total**", "", total)
+	return nil
 }
