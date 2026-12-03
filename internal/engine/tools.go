@@ -50,6 +50,7 @@ type httpInput struct {
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers"`
 	Body    string            `json:"body"`
+	Preview *int              `json:"preview"`
 }
 
 var readMethods = map[string]bool{"GET": true, "HEAD": true, "OPTIONS": true}
@@ -94,13 +95,16 @@ func classifyHTTP(input json.RawMessage) (guard.Action, error) {
 
 func (r *run) httpTool(nodeID int64) tool.CoreTool {
 	t := tool.Build(tool.Spec{
-		Name:        "http_request",
-		Description: "Send one HTTP request to an in-scope target and get the recorded response with its exchange_id. Redirects are returned, not followed.",
+		Name: "http_request",
+		Description: "Send one HTTP request to an in-scope target and get the recorded response with its exchange_id. Redirects are returned, not followed. " +
+			"The whole response is stored; preview sets how much of the body you see now (default and max 6000 bytes). " +
+			"Use preview 0 for large files such as JavaScript bundles, then search them with search_exchange.",
 		Schema: obj(map[string]any{
 			"method":  map[string]any{"type": "string", "enum": []string{"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}},
 			"url":     str("absolute http(s) URL"),
 			"headers": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 			"body":    str("request body (optional)"),
+			"preview": map[string]any{"type": "integer", "minimum": 0, "maximum": maxBodyToModel, "description": "bytes of the body to show (default 6000; 0: headers and size only)"},
 		}, "method", "url"),
 		Run: func(ctx context.Context, input json.RawMessage, _ *tool.ToolContext) (tool.Result, error) {
 			in, u, err := parseHTTP(input)
@@ -136,13 +140,17 @@ func (r *run) httpTool(nodeID int64) tool.CoreTool {
 				return tool.Errorf("request failed: " + err.Error()), nil
 			}
 			r.logf("[worker #%d] %s %s -> %d (exchange %d)", nodeID, in.Method, u, res.Status, res.ExchangeID)
-			return tool.Text(renderResponse(res)), nil
+			preview := maxBodyToModel
+			if in.Preview != nil {
+				preview = min(max(0, *in.Preview), maxBodyToModel)
+			}
+			return tool.Text(renderResponse(res, preview)), nil
 		},
 	})
 	return r.guard.Wrap(t, nodeID, classifyHTTP)
 }
 
-func renderResponse(res *recorder.Result) string {
+func renderResponse(res *recorder.Result, preview int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "exchange_id: %d\nHTTP %d %s\n", res.ExchangeID, res.Status, http.StatusText(res.Status))
 	names := make([]string, 0, len(res.Header))
@@ -161,9 +169,11 @@ func renderResponse(res *recorder.Result) string {
 		b.WriteString("[empty body]")
 	case !utf8.Valid(res.Body):
 		fmt.Fprintf(&b, "[binary body, %d bytes]", len(res.Body))
-	case len(res.Body) > maxBodyToModel:
-		b.Write(res.Body[:maxBodyToModel])
-		fmt.Fprintf(&b, "\n[... %d more bytes stored; use search_exchange or read_exchange with exchange_id %d]", len(res.Body)-maxBodyToModel, res.ExchangeID)
+	case preview == 0:
+		fmt.Fprintf(&b, "[body: %d bytes stored, not shown; use search_exchange or read_exchange with exchange_id %d]", len(res.Body), res.ExchangeID)
+	case len(res.Body) > preview:
+		b.Write(utf8Prefix(res.Body, preview))
+		fmt.Fprintf(&b, "\n[... %d more bytes stored; use search_exchange or read_exchange with exchange_id %d]", len(res.Body)-preview, res.ExchangeID)
 	default:
 		b.Write(res.Body)
 	}
@@ -411,4 +421,15 @@ func (r *run) overlappingFindings(ctx context.Context, evidence []store.Evidence
 		}
 	}
 	return b.String()
+}
+
+// utf8Prefix returns at most n bytes of b without splitting a rune.
+func utf8Prefix(b []byte, n int) []byte {
+	if n >= len(b) {
+		return b
+	}
+	for n > 0 && !utf8.RuneStart(b[n]) {
+		n--
+	}
+	return b[:n]
 }

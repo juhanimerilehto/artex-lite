@@ -63,7 +63,7 @@ type Config struct {
 	Include, Exclude []string // shown to the agents
 	TaskTokens       int      // stop when this many tokens are spent (0: no limit)
 	IntentTokens     int      // cap per worker session; the intent ends as exhausted (0: no cap)
-	ContextTokens    int      // context size at which old tool outputs are cleared (default 64000)
+	ContextTokens    int      // context size at which old tool outputs are cleared (default 32000)
 	IntentTurns      int      // max model turns per worker
 	PlannerTurns     int      // max model turns per planner round (default 8)
 	MaxRounds        int      // max planner rounds (default 30)
@@ -396,7 +396,7 @@ func (r *run) session(ctx context.Context, nodeID int64, system string, tools []
 	m := &meter{inner: r.Provider, base: spent, limit: r.TaskTokens, cap: tokenCap}
 	window := r.ContextTokens
 	if window <= 0 {
-		window = 64000
+		window = 32000
 	}
 	sess := agentcore.NewSession(agentcore.Options{
 		Provider: m,

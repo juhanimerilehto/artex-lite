@@ -108,6 +108,40 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?)`,
 	return res.LastInsertId()
 }
 
+// ExchangeRef names a stored response for search.
+type ExchangeRef struct {
+	ID          int64
+	Method      string
+	URL         string
+	RespBodySHA string
+}
+
+// FindExchanges returns the newest exchanges whose URL contains urlPart (case
+// insensitive), one per distinct response body, at most limit.
+func (e *Engagement) FindExchanges(ctx context.Context, urlPart string, limit int) ([]ExchangeRef, error) {
+	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(urlPart)
+	rows, err := e.s.db.QueryContext(ctx, `SELECT id, method, url, COALESCE(resp_body_sha, '') FROM exchange
+WHERE engagement_id = ? AND url LIKE ? ESCAPE '\' ORDER BY id DESC`, e.ID, "%"+esc+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExchangeRef
+	seen := map[string]bool{}
+	for rows.Next() && len(out) < limit {
+		var x ExchangeRef
+		if err := rows.Scan(&x.ID, &x.Method, &x.URL, &x.RespBodySHA); err != nil {
+			return nil, err
+		}
+		if x.RespBodySHA != "" && seen[x.RespBodySHA] {
+			continue
+		}
+		seen[x.RespBodySHA] = true
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 // Exchange returns one exchange of this engagement.
 func (e *Engagement) Exchange(ctx context.Context, id int64) (*Exchange, error) {
 	var (
