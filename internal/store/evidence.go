@@ -383,9 +383,11 @@ func (e *Engagement) VerifyAuditChain(ctx context.Context) error {
 }
 
 // AddUsage records LLM token usage.
-func (e *Engagement) AddUsage(ctx context.Context, nodeID int64, model string, in, out int) error {
-	_, err := e.s.db.ExecContext(ctx, `INSERT INTO llm_usage (engagement_id, node_id, model, input_tokens, output_tokens, at)
-VALUES (?, ?, ?, ?, ?, ?)`, e.ID, nullID(nodeID), model, in, out, e.s.nowMS())
+// AddUsage records one model call: input (including cached), output, and the
+// part of the input that was a cache hit.
+func (e *Engagement) AddUsage(ctx context.Context, nodeID int64, model string, in, out, cacheRead int) error {
+	_, err := e.s.db.ExecContext(ctx, `INSERT INTO llm_usage (engagement_id, node_id, model, input_tokens, output_tokens, cache_read_tokens, at)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, e.ID, nullID(nodeID), model, in, out, cacheRead, e.s.nowMS())
 	return err
 }
 
@@ -400,8 +402,9 @@ func (e *Engagement) TotalTokens(ctx context.Context) (int, error) {
 type Usage struct {
 	NodeID       int64
 	Calls        int
-	InputTokens  int
+	InputTokens  int // including CacheRead
 	OutputTokens int
+	CacheRead    int
 }
 
 // Total is input plus output tokens.
@@ -410,7 +413,7 @@ func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
 // UsageByNode returns the model use per node, the planner (NodeID 0) first,
 // then by node id.
 func (e *Engagement) UsageByNode(ctx context.Context) ([]Usage, error) {
-	rows, err := e.s.db.QueryContext(ctx, `SELECT COALESCE(node_id, 0), COUNT(*), SUM(input_tokens), SUM(output_tokens)
+	rows, err := e.s.db.QueryContext(ctx, `SELECT COALESCE(node_id, 0), COUNT(*), SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens)
 FROM llm_usage WHERE engagement_id = ? GROUP BY COALESCE(node_id, 0) ORDER BY 1`, e.ID)
 	if err != nil {
 		return nil, err
@@ -419,7 +422,7 @@ FROM llm_usage WHERE engagement_id = ? GROUP BY COALESCE(node_id, 0) ORDER BY 1`
 	var out []Usage
 	for rows.Next() {
 		var u Usage
-		if err := rows.Scan(&u.NodeID, &u.Calls, &u.InputTokens, &u.OutputTokens); err != nil {
+		if err := rows.Scan(&u.NodeID, &u.Calls, &u.InputTokens, &u.OutputTokens, &u.CacheRead); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -430,8 +433,8 @@ FROM llm_usage WHERE engagement_id = ? GROUP BY COALESCE(node_id, 0) ORDER BY 1`
 // NodeUsage returns the model use of one node (0: the planner).
 func (e *Engagement) NodeUsage(ctx context.Context, nodeID int64) (Usage, error) {
 	u := Usage{NodeID: nodeID}
-	err := e.s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0)
-FROM llm_usage WHERE engagement_id = ? AND COALESCE(node_id, 0) = ?`, e.ID, nodeID).Scan(&u.Calls, &u.InputTokens, &u.OutputTokens)
+	err := e.s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cache_read_tokens), 0)
+FROM llm_usage WHERE engagement_id = ? AND COALESCE(node_id, 0) = ?`, e.ID, nodeID).Scan(&u.Calls, &u.InputTokens, &u.OutputTokens, &u.CacheRead)
 	return u, err
 }
 

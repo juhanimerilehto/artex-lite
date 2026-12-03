@@ -24,6 +24,10 @@ type meter struct {
 	base  int // tokens spent before this session
 	limit int // engagement budget; 0: no limit
 	cap   int // this session's own cap; 0: no cap
+	// cacheSeparate: the provider reports cache reads outside input_tokens
+	// (Anthropic); they are added so input means the same for every provider.
+	cacheSeparate bool
+	onCall        func(llm.Usage) // persists each call's usage
 
 	mu       sync.Mutex
 	used     int
@@ -44,10 +48,16 @@ func (m *meter) check() error {
 }
 
 func (m *meter) record(u llm.Usage, stop string) {
+	if m.cacheSeparate {
+		u.InputTokens += u.CacheReadTokens + u.CacheWriteTokens
+	}
 	m.mu.Lock()
 	m.used += u.InputTokens + u.OutputTokens
 	m.lastStop = stop
 	m.mu.Unlock()
+	if m.onCall != nil && u.InputTokens+u.OutputTokens > 0 {
+		m.onCall(u)
+	}
 }
 
 // LastStop is the stop reason of the latest model reply ("end_turn",

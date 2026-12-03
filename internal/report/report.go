@@ -183,9 +183,11 @@ func writeUsage(ctx context.Context, w io.Writer, eng *store.Engagement, intents
 		total.Calls += u.Calls
 		total.InputTokens += u.InputTokens
 		total.OutputTokens += u.OutputTokens
+		total.CacheRead += u.CacheRead
 	}
 	fmt.Fprintf(w, "\n\n## Token use\n\n")
-	fmt.Fprintln(w, "| Who | State | Calls | Input | Output | Per call | Share |\n|---|---|--:|--:|--:|--:|--:|")
+	fmt.Fprint(w, "Input includes cached tokens (context the provider had already seen, usually billed lower). Per call is input + output per model call.\n\n")
+	fmt.Fprintln(w, "| Who | State | Calls | Input | Cached | Output | Per call | Share |\n|---|---|--:|--:|--:|--:|--:|--:|")
 	row := func(who, st string, u store.Usage) {
 		per := 0
 		if u.Calls > 0 {
@@ -195,7 +197,7 @@ func writeUsage(ctx context.Context, w io.Writer, eng *store.Engagement, intents
 		if total.Total() > 0 {
 			share = 100 * float64(u.Total()) / float64(total.Total())
 		}
-		fmt.Fprintf(w, "| %s | %s | %d | %d | %d | %d | %.0f%% |\n", cell(who), st, u.Calls, u.InputTokens, u.OutputTokens, per, share)
+		fmt.Fprintf(w, "| %s | %s | %d | %d | %d | %d | %d | %.0f%% |\n", cell(who), st, u.Calls, u.InputTokens, u.CacheRead, u.OutputTokens, per, share)
 	}
 	for _, u := range usage {
 		if u.NodeID == 0 {

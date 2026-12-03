@@ -151,7 +151,7 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 		Recorder:  recorder.New(ws.eng, gate, ws.blobs, recorder.Options{InsecureTLS: lab, Limiter: limiter}),
 		AllowExec: *allowShell, ExecAllow: cfg.Exec.Allow, Limiter: limiter,
 		WorkDir:  filepath.Join(cfg.DataDir(), "work"),
-		Provider: provider, Model: cfg.LLM.Model,
+		Provider: provider, Model: cfg.LLM.Model, CacheSeparate: cfg.LLM.Provider == "" || cfg.LLM.Provider == "anthropic",
 		Approver: approver, Operator: approver, Browser: br,
 		Log:     out,
 		Include: cfg.Scope.Include, Exclude: cfg.Scope.Exclude,

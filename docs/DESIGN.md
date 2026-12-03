@@ -80,8 +80,10 @@ This file records the decisions the code depends on.
     in the same form.
 16. **Evidence once per exchange.** The report and the UI group a finding's quotes by
     exchange and show one excerpt that contains every quote, each one marked.
-17. **Spend is visible.** Every model call is stored with its node; the report, the UI and
-    the run log show calls and input/output tokens per intent and for the planner. Local
+17. **Spend is visible.** Every model call is stored with its node, its input (including
+    cache hits, normalized across providers: Anthropic reports cache reads separately) and
+    its output; the report, the UI and the run log show calls, input, cached input and
+    output per intent and for the planner. Budgets count all input. Local
     decoding (`decode`: base64, base64url, URL, hex, JWT) is an internal tool, so workers do
     not reach for interpreters or approval prompts to read a token.
 

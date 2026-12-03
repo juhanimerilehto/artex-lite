@@ -47,7 +47,7 @@ func TestInitScopeCheckDoctor(t *testing.T) {
 	}
 
 	code, out = runCLI(t, "doctor", "-config", cfg)
-	if code != 0 || !strings.Contains(out, "engagement juice (mode lab)") || !strings.Contains(out, "schema v1") {
+	if code != 0 || !strings.Contains(out, "engagement juice (mode lab)") || !strings.Contains(out, "schema v2") {
 		t.Fatalf("doctor: %d\n%s", code, out)
 	}
 }

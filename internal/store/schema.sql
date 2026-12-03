@@ -147,6 +147,7 @@ CREATE TABLE llm_usage (
     model         TEXT    NOT NULL,
     input_tokens  INTEGER NOT NULL DEFAULT 0,
     output_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- part of input_tokens served from the provider's cache
     at            INTEGER NOT NULL
 );
 

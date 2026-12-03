@@ -63,6 +63,7 @@ type Config struct {
 	Include, Exclude []string // shown to the agents
 	TaskTokens       int      // stop when this many tokens are spent (0: no limit)
 	IntentTokens     int      // cap per worker session; the intent ends as exhausted (0: no cap)
+	CacheSeparate    bool     // provider reports cache reads outside input tokens (Anthropic)
 	ContextTokens    int      // context size at which old tool outputs are cleared (default 32000)
 	IntentTurns      int      // max model turns per worker
 	PlannerTurns     int      // max model turns per planner round (default 8)
@@ -393,7 +394,10 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 // It returns the stop reason of the last model reply.
 func (r *run) session(ctx context.Context, nodeID int64, system string, tools []tool.CoreTool, maxTurns int, input string, tokenCap int) (*harness.Terminal, string, error) {
 	spent, _ := r.eng.TotalTokens(ctx)
-	m := &meter{inner: r.Provider, base: spent, limit: r.TaskTokens, cap: tokenCap}
+	m := &meter{inner: r.Provider, base: spent, limit: r.TaskTokens, cap: tokenCap, cacheSeparate: r.CacheSeparate,
+		onCall: func(u llm.Usage) {
+			_ = r.eng.AddUsage(context.WithoutCancel(ctx), nodeID, r.Model, u.InputTokens, u.OutputTokens, u.CacheReadTokens)
+		}}
 	window := r.ContextTokens
 	if window <= 0 {
 		window = 32000
@@ -414,14 +418,12 @@ func (r *run) session(ctx context.Context, nodeID int64, system string, tools []
 	var term *harness.Terminal
 	for ev, err := range sess.Prompt(ctx, input) {
 		if err != nil {
-			r.recordUsage(ctx, nodeID, sess.Usage())
 			return nil, m.LastStop(), err
 		}
 		if ev.Kind == harness.KindResult {
 			term = ev.Terminal
 		}
 	}
-	r.recordUsage(ctx, nodeID, sess.Usage())
 	if term == nil {
 		return nil, m.LastStop(), errors.New("session ended without a result")
 	}
@@ -442,12 +444,6 @@ func (r *run) knownFindings(ctx context.Context) string {
 		fmt.Fprintf(&b, "- finding %d [%s] %s\n", f.ID, f.Severity, f.Title)
 	}
 	return b.String()
-}
-
-func (r *run) recordUsage(ctx context.Context, nodeID int64, u llm.Usage) {
-	if u.InputTokens+u.OutputTokens > 0 {
-		_ = r.eng.AddUsage(context.WithoutCancel(ctx), nodeID, r.Model, u.InputTokens, u.OutputTokens)
-	}
 }
 
 // stateSummary is the planner's view of the engagement.
@@ -543,7 +539,7 @@ func (r *run) usageNote(ctx context.Context, nodeID int64) string {
 	if err != nil || u.Calls == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" (%d calls, %s in / %s out)", u.Calls, kTokens(u.InputTokens), kTokens(u.OutputTokens))
+	return fmt.Sprintf(" (%d calls, %s in, %s cached / %s out)", u.Calls, kTokens(u.InputTokens), kTokens(u.CacheRead), kTokens(u.OutputTokens))
 }
 
 // kTokens prints a token count compactly: 950, 12.3k, 1.20M.

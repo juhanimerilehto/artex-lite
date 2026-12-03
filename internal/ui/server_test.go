@@ -57,8 +57,8 @@ func setup(t *testing.T, withBroker bool) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng.AddUsage(ctx, intent, "m", 12345, 678)
-	eng.AddUsage(ctx, 0, "m", 1000, 100)
+	eng.AddUsage(ctx, intent, "m", 12345, 678, 0)
+	eng.AddUsage(ctx, 0, "m", 1000, 100, 0)
 	fid, err := eng.AddFinding(ctx, store.Finding{NodeID: intent, Title: "Framework disclosed", Severity: "low", Status: "verified",
 		Fingerprint: "fp", Description: "The X-Powered-By header names the framework.",
 		Evidence: []store.Evidence{{ExchangeID: xid, Quote: "X-Powered-By: Express"}}})
@@ -141,7 +141,7 @@ func TestAccessControl(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "juice-lab") || !strings.Contains(body, "Framework disclosed") {
 		t.Fatalf("overview: %d\n%s", code, body)
 	}
-	if !strings.Contains(body, "1 calls · 12.3k in / 678 out") || !strings.Contains(body, "1 calls · 1.0k in / 100 out") {
+	if !strings.Contains(body, "1 calls · 12.3k in (0 cached) / 678 out") || !strings.Contains(body, "1 calls · 1.0k in (0 cached) / 100 out") {
 		t.Fatalf("token use per intent and planner missing:\n%s", body)
 	}
 	csp := h.Get("Content-Security-Policy")

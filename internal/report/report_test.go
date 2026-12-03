@@ -35,10 +35,10 @@ func TestReportGroupsEvidenceAndShowsTokenUse(t *testing.T) {
 		Evidence: []store.Evidence{{ExchangeID: xid, Quote: "alpha"}, {ExchangeID: xid, Quote: "gamma"}}}); err != nil {
 		t.Fatal(err)
 	}
-	eng.AddUsage(ctx, 0, "m", 1000, 100) // planner
-	eng.AddUsage(ctx, a, "m", 2000, 500) // intent a, 2 calls
-	eng.AddUsage(ctx, a, "m", 3000, 500)
-	eng.AddUsage(ctx, b, "m", 20000, 2900) // intent b, the expensive one
+	eng.AddUsage(ctx, 0, "m", 1000, 100, 0) // planner
+	eng.AddUsage(ctx, a, "m", 2000, 500, 0) // intent a, 2 calls
+	eng.AddUsage(ctx, a, "m", 3000, 500, 400)
+	eng.AddUsage(ctx, b, "m", 20000, 2900, 0) // intent b, the expensive one
 
 	var out bytes.Buffer
 	if err := Write(ctx, &out, eng, blobs); err != nil {
@@ -50,10 +50,10 @@ func TestReportGroupsEvidenceAndShowsTokenUse(t *testing.T) {
 	}
 	for _, want := range []string{
 		"## Token use",
-		"| Planner |  | 1 | 1000 | 100 | 1100 | 4% |",
-		"| #" + itoa(a) + " Map the app | open | 2 | 5000 | 1000 | 3000 | 20% |",
-		"| #" + itoa(b) + " Read the bundle | open | 1 | 20000 | 2900 | 22900 | 76% |",
-		"| **Total** |  | 4 | 26000 | 4000 | 7500 | 100% |",
+		"| Planner |  | 1 | 1000 | 0 | 100 | 1100 | 4% |",
+		"| #" + itoa(a) + " Map the app | open | 2 | 5000 | 400 | 1000 | 3000 | 20% |",
+		"| #" + itoa(b) + " Read the bundle | open | 1 | 20000 | 0 | 2900 | 22900 | 76% |",
+		"| **Total** |  | 4 | 26000 | 400 | 4000 | 7500 | 100% |",
 	} {
 		if !strings.Contains(r, want) {
 			t.Fatalf("missing %q in:\n%s", want, r[strings.Index(r, "## Token use"):])
