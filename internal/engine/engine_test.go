@@ -1,0 +1,267 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"iter"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Autumn-27/norma/llm"
+
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/report"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+)
+
+// turn is one scripted model reply: either a tool call or final text.
+type turn struct {
+	tool  string
+	input any
+	text  string
+}
+
+// scripted plays planner and worker turns in order, telling the roles apart by
+// the system prompt.
+type scripted struct {
+	mu      sync.Mutex
+	planner []turn
+	worker  []turn
+	t       *testing.T
+}
+
+func (s *scripted) next(req llm.CompletionRequest) turn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q := &s.worker
+	if strings.HasPrefix(strings.Join(req.System, "\n"), "You are the planner") {
+		q = &s.planner
+	}
+	if len(*q) == 0 {
+		return turn{text: "nothing more to do"}
+	}
+	t := (*q)[0]
+	*q = (*q)[1:]
+	return t
+}
+
+func (s *scripted) Stream(_ context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
+	t := s.next(req)
+	return func(yield func(llm.StreamEvent, error) bool) {
+		usage := llm.Usage{InputTokens: 100, OutputTokens: 10}
+		if t.tool != "" {
+			in, _ := json.Marshal(t.input)
+			_ = yield(llm.StreamEvent{Type: llm.SEToolUseStart, ToolID: "call_" + t.tool, ToolName: t.tool}, nil) &&
+				yield(llm.StreamEvent{Type: llm.SEToolInputJSON, Text: string(in)}, nil) &&
+				yield(llm.StreamEvent{Type: llm.SEMessageDelta, StopReason: "tool_use", Usage: usage}, nil) &&
+				yield(llm.StreamEvent{Type: llm.SEMessageStop}, nil)
+			return
+		}
+		_ = yield(llm.StreamEvent{Type: llm.SETextDelta, Text: t.text}, nil) &&
+			yield(llm.StreamEvent{Type: llm.SEMessageDelta, StopReason: "end_turn", Usage: usage}, nil) &&
+			yield(llm.StreamEvent{Type: llm.SEMessageStop}, nil)
+	}
+}
+
+func (s *scripted) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
+	acc := llm.NewAccumulator()
+	for ev, err := range s.Stream(ctx, req) {
+		if err != nil {
+			return llm.Message{}, "", llm.Usage{}, err
+		}
+		acc.Add(ev)
+	}
+	return acc.Message(), acc.StopReason, acc.Usage, nil
+}
+
+// approver answers the plan review and denies every other ask.
+type approver struct {
+	plan  guard.Answer
+	asked []string
+}
+
+func (a *approver) Approve(_ context.Context, _ int64, tool string, act guard.Action) guard.Answer {
+	a.asked = append(a.asked, tool+": "+act.Summary)
+	if tool == "plan" {
+		return a.plan
+	}
+	return guard.No
+}
+
+type fixture struct {
+	eng   *store.Engagement
+	cfg   Config
+	hits  map[string]int
+	mu    sync.Mutex
+	srv   *httptest.Server
+	blobs *recorder.Blobs
+}
+
+func newFixture(t *testing.T, mode scope.Mode) *fixture {
+	t.Helper()
+	f := &fixture{hits: map[string]int{}}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.hits[r.Method+" "+r.URL.Path]++
+		f.mu.Unlock()
+		w.Header().Set("X-Powered-By", "Express")
+		io.WriteString(w, "<html><title>Test Shop</title></html>")
+	}))
+	t.Cleanup(f.srv.Close)
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(dir, "ws.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	include := []string{"127.0.0.0/8"}
+	f.eng, err = st.CreateEngagement(ctx, "test", string(mode), "Find one verified issue", include, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate, err := scope.New(scope.Spec{Mode: mode, Include: include}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.blobs = recorder.NewBlobs(filepath.Join(dir, "blobs"))
+	f.cfg = Config{
+		Engagement: f.eng, Gate: gate, Recorder: recorder.New(f.eng, gate, f.blobs, recorder.Options{}),
+		Blobs: f.blobs, Model: "scripted", Include: include, Log: io.Discard,
+	}
+	return f
+}
+
+func TestEndToEnd(t *testing.T) {
+	f := newFixture(t, scope.ModeEngagement)
+	ctx := context.Background()
+	base := f.srv.URL
+	prov := &scripted{t: t,
+		planner: []turn{
+			{tool: "add_intent", input: map[string]any{"title": "Fingerprint the web app", "detail": "GET / and note the stack", "priority": 5}},
+			{text: "queued one intent"},
+			{tool: "finish", input: map[string]any{"summary": "Stack identified; header disclosure verified."}},
+			{text: "done"},
+		},
+		worker: []turn{
+			{tool: "http_request", input: map[string]any{"method": "GET", "url": base + "/"}},
+			{tool: "http_request", input: map[string]any{"method": "GET", "url": "http://10.1.2.3/"}},
+			{tool: "http_request", input: map[string]any{"method": "POST", "url": base + "/api/reset", "body": "x"}},
+			{tool: "report_finding", input: map[string]any{"title": "Framework disclosed", "severity": "low", "description": "d",
+				"evidence": []any{map[string]any{"exchange_id": 1, "quote": "X-Powered-By: Rails"}}}},
+			{tool: "report_finding", input: map[string]any{"title": "Framework disclosed", "severity": "low", "description": "d",
+				"evidence": []any{map[string]any{"exchange_id": 1, "quote": "X-Powered-By: Express"}}}},
+			{tool: "record_fact", input: map[string]any{"text": "The app runs on Express."}},
+			{text: "Fingerprinted the app: Express, header disclosure reported."},
+		},
+	}
+	appr := &approver{plan: guard.Yes}
+	f.cfg.Provider, f.cfg.Approver = prov, appr
+
+	out, err := Run(ctx, f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Reason != "finished" || out.Intents != 1 {
+		t.Fatalf("outcome = %+v", out)
+	}
+
+	// Only the in-scope GET reached the server: the POST was denied by the
+	// operator and 10.1.2.3 by the scope gate.
+	if f.hits["GET /"] != 1 || f.hits["POST /api/reset"] != 0 {
+		t.Fatalf("server hits = %v", f.hits)
+	}
+	findings, _ := f.eng.Findings(ctx)
+	if len(findings) != 1 || findings[0].Status != "verified" || findings[0].Evidence[0].Quote != "X-Powered-By: Express" {
+		t.Fatalf("findings = %+v", findings)
+	}
+
+	calls, _ := f.eng.ToolCalls(ctx)
+	var scopeDeny, humanDeny int
+	for _, c := range calls {
+		if c.Decision == "deny" && c.DecidedBy == "scope" {
+			scopeDeny++
+		}
+		if c.Decision == "deny" && c.DecidedBy == "human" {
+			humanDeny++
+		}
+	}
+	if scopeDeny != 1 || humanDeny != 1 {
+		t.Fatalf("audit: %d scope denials, %d operator denials; calls=%+v", scopeDeny, humanDeny, calls)
+	}
+	if err := f.eng.VerifyAuditChain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(appr.asked) != 2 || !strings.HasPrefix(appr.asked[0], "plan:") || !strings.Contains(appr.asked[1], "POST") {
+		t.Fatalf("approvals asked = %q", appr.asked)
+	}
+	intents, _ := f.eng.Nodes(ctx, "intent")
+	if len(intents) != 1 || intents[0].State != "done" || !strings.Contains(payloadField(intents[0].Payload, "result"), "Express") {
+		t.Fatalf("intent = %+v", intents)
+	}
+	if n, _ := f.eng.TotalTokens(ctx); n == 0 {
+		t.Fatal("no token usage recorded")
+	}
+	if info, _ := f.eng.Info(ctx); info.State != "done" {
+		t.Fatalf("engagement state = %s", info.State)
+	}
+
+	var md strings.Builder
+	if err := report.Write(ctx, &md, f.eng, f.blobs); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"## Findings (1)", "Framework disclosed", "quote: `X-Powered-By: Express`",
+		"audit chain intact", "## Blocked actions (2)", "| http_request | scope |"} {
+		if !strings.Contains(md.String(), want) {
+			t.Errorf("report lacks %q:\n%s", want, md.String())
+		}
+	}
+}
+
+func TestRejectedPlanSendsNothing(t *testing.T) {
+	f := newFixture(t, scope.ModeLab)
+	ctx := context.Background()
+	f.cfg.Provider = &scripted{t: t,
+		planner: []turn{
+			{tool: "add_intent", input: map[string]any{"title": "Probe", "detail": "GET /"}},
+			{text: "queued"},
+		},
+		worker: []turn{{tool: "http_request", input: map[string]any{"method": "GET", "url": f.srv.URL + "/"}}},
+	}
+	f.cfg.Approver = &approver{plan: guard.No}
+	out, err := Run(ctx, f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Reason != "plan_rejected" || len(f.hits) != 0 {
+		t.Fatalf("outcome = %+v, hits = %v", out, f.hits)
+	}
+	if open, _ := f.eng.Nodes(ctx, "intent", "open"); len(open) != 0 {
+		t.Fatalf("rejected intents still open: %+v", open)
+	}
+}
+
+func TestBudgetStopsTheRun(t *testing.T) {
+	f := newFixture(t, scope.ModeLab)
+	f.cfg.TaskTokens = 50 // the first planner turn already spends 110
+	f.cfg.Provider = &scripted{t: t, planner: []turn{
+		{tool: "add_intent", input: map[string]any{"title": "Probe", "detail": "GET /"}},
+		{text: "queued"},
+	}}
+	f.cfg.Approver = &approver{plan: guard.Yes}
+	out, err := Run(context.Background(), f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Reason != "budget" || len(f.hits) != 0 {
+		t.Fatalf("outcome = %+v, hits = %v", out, f.hits)
+	}
+}

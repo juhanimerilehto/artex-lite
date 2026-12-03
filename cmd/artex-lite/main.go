@@ -25,10 +25,12 @@ Use it only on systems you own or are explicitly authorized to test.
 Usage:
   artex-lite init  [-dir DIR] [-name NAME] [-mode lab|engagement]
   artex-lite scope check [-config FILE] TARGET...
-  artex-lite doctor [-config FILE]
+  artex-lite run      [-config FILE] [-max-rounds N]
+  artex-lite findings [-config FILE]
+  artex-lite report   [-config FILE] [-o FILE]
+  artex-lite audit    [-config FILE]
+  artex-lite doctor   [-config FILE]
   artex-lite version
-
-Coming next: run, approve, findings, report.
 `
 
 // exitDenied is the exit code of "scope check" when any target is denied.
@@ -53,6 +55,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdScope(ctx, args[1:], stdout)
 	case "doctor":
 		err = cmdDoctor(ctx, args[1:], stdout)
+	case "run":
+		err = cmdRun(ctx, args[1:], stdout)
+	case "findings":
+		err = cmdFindings(ctx, args[1:], stdout)
+	case "report":
+		err = cmdReport(ctx, args[1:], stdout)
+	case "audit":
+		err = cmdAudit(ctx, args[1:], stdout)
 	case "version", "-version", "--version":
 		fmt.Fprintf(stdout, "artex-lite %s (%s/%s, %s)\n", version.Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 	case "help", "-h", "-help", "--help":

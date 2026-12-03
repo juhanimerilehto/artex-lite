@@ -354,6 +354,35 @@ WHERE engagement_id = ? AND kind = 'intent' AND state = 'running' AND (heartbeat
 	return res.RowsAffected()
 }
 
+// DropIntent marks an open (not yet claimed) intent as deleted.
+func (e *Engagement) DropIntent(ctx context.Context, id int64) error {
+	res, err := e.s.db.ExecContext(ctx, `UPDATE node SET state = 'deleted', updated_at = ?
+WHERE id = ? AND engagement_id = ? AND kind = 'intent' AND state = 'open'`, e.s.nowMS(), id, e.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return fmt.Errorf("intent %d is not open", id)
+	}
+	return nil
+}
+
+// Annotate sets payload[key] = value on a node.
+func (e *Engagement) Annotate(ctx context.Context, id int64, key string, value any) error {
+	for _, c := range key {
+		if !(c >= 'a' && c <= 'z' || c == '_') {
+			return fmt.Errorf("annotation key %q: use a-z and _ only", key)
+		}
+	}
+	v, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = e.s.db.ExecContext(ctx, `UPDATE node SET payload = json_set(payload, '$.' || ?, json(?)), updated_at = ?
+WHERE id = ? AND engagement_id = ?`, key, string(v), e.s.nowMS(), id, e.ID)
+	return err
+}
+
 // CountByState returns node counts by kind and state, for status output.
 func (e *Engagement) CountByState(ctx context.Context) (map[string]map[string]int, error) {
 	rows, err := e.s.db.QueryContext(ctx, `SELECT kind, state, count(*) FROM node WHERE engagement_id = ? GROUP BY kind, state`, e.ID)
