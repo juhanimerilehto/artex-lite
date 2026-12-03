@@ -48,6 +48,13 @@ This file records the decisions the code depends on.
    tool+method+host, [N]o). The first plan always needs the operator's approval.
 11. **Findings are verified or rejected.** `report_finding` is accepted only when every
    quote occurs verbatim in its exchange's stored response; there are no unverified candidates.
+12. **Local UI** (`internal/ui`): server-rendered with `html/template`, no Node build, no
+    inline script. Listens on 127.0.0.1 only; a random per-run token (URL once, then an
+    HttpOnly SameSite=Strict cookie); the Host header must be the loopback address it listens
+    on (no DNS rebinding); POSTs need a same-origin Origin (or Referer) and a CSRF field; strict
+    CSP, `X-Frame-Options: DENY`, `no-store`. Target content is always rendered escaped.
+    Approvals and handoffs go to the terminal and the UI at once; the first answer wins, and
+    lines typed while nothing was asked are discarded so they cannot answer a later question.
 
 ## Implementation order
 
@@ -56,4 +63,5 @@ This file records the decisions the code depends on.
 3. Headless engine and CLI `run` with Norma, the HTTP tool and the CDP browser tool: done.
 4. Guard hardening: address tricks, `run_command` with built-in deny rules, quiet rate limit,
    and a security regression suite that attacks the gate through every tool: done.
-5. Optional tool manifests (nmap, httpx, nuclei, ffuf) and the minimal web UI.
+5. Minimal web UI: done. Per-tool manifests were dropped: `run_command` with the allow list
+   and argument checks covers nmap, httpx, nuclei and ffuf.

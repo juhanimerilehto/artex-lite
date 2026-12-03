@@ -23,6 +23,7 @@ import (
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/report"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ui"
 )
 
 // workspace is an opened config + database + engagement.
@@ -69,6 +70,8 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 	maxRounds := fs.Int("max-rounds", 30, "max planner rounds")
 	noBrowser := fs.Bool("no-browser", false, "do not offer the browser tools")
 	headless := fs.Bool("headless", false, "run the browser without a window (no operator handoff)")
+	noUI := fs.Bool("no-ui", false, "do not start the local web UI")
+	uiPort := fs.Int("ui-port", 0, "UI port on 127.0.0.1 (0 picks a free one)")
 	allowShell := fs.Bool("allow-shell", false, "engagement mode: offer run_command (asked every call); lab mode always offers it")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -94,6 +97,19 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
 
+	var broker *ui.Broker
+	if !*noUI {
+		hub := ui.NewHub()
+		logBuf := ui.NewLogBuffer(400, hub)
+		broker = ui.NewBroker(hub.Notify)
+		srv, u, err := ui.Start(*uiPort, ui.Options{Engagement: ws.eng, Blobs: ws.blobs, Broker: broker, Log: logBuf, Hub: hub})
+		if err != nil {
+			return fmt.Errorf("start UI: %w (use -no-ui to run without it)", err)
+		}
+		defer srv.Close()
+		out = io.MultiWriter(out, logBuf)
+		fmt.Fprintf(out, "UI: %s\n", u)
+	}
 	lab := gate.Mode() == scope.ModeLab
 	limiter := ratelimit.New(cfg.Budget.RequestsPerSecond, 20)
 	var br *browser.Browser
@@ -109,7 +125,7 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 			fmt.Fprintln(out, "no Chrome or Edge found: browser tools are off")
 		}
 	}
-	approver := newTerminalApprover(os.Stdin, out)
+	approver := newTerminalApprover(os.Stdin, out, broker)
 	fmt.Fprintf(out, "engagement %q, mode %s, scope: %s\n", cfg.Engagement.Name, gate.Mode(), strings.Join(cfg.Scope.Include, ", "))
 	fmt.Fprintln(out, "Ctrl+C pauses the run; run again to continue.")
 	res, err := engine.Run(ctx, engine.Config{
@@ -219,23 +235,64 @@ func cmdAudit(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
-// terminalApprover asks on the terminal: y = once, a = always for this
+// terminalApprover asks in the terminal and, when the UI runs, in the UI too:
+// whichever answers first wins. Terminal: y = once, a = always for this
 // tool+action+host, anything else (or EOF) = no.
 type terminalApprover struct {
-	mu  sync.Mutex
-	in  *bufio.Reader
-	out io.Writer
+	mu     sync.Mutex
+	lines  <-chan string // stdin lines; closed at EOF
+	out    io.Writer
+	broker *ui.Broker // nil without the UI
 }
 
-func newTerminalApprover(in io.Reader, out io.Writer) *terminalApprover {
-	return &terminalApprover{in: bufio.NewReader(in), out: out}
+func newTerminalApprover(in io.Reader, out io.Writer, broker *ui.Broker) *terminalApprover {
+	lines := make(chan string)
+	go func() {
+		sc := bufio.NewScanner(in)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	return &terminalApprover{lines: lines, out: out, broker: broker}
 }
 
-func (t *terminalApprover) Approve(_ context.Context, nodeID int64, tool string, a guard.Action) guard.Answer {
+// ask waits for a terminal line or a UI answer. ok is false at EOF or when ctx ends.
+func (t *terminalApprover) ask(ctx context.Context, req ui.Request) (line string, uiAnswer guard.Answer, fromUI, ok bool) {
+	// Drop anything typed while no question was open, so a stray "y" cannot
+	// answer this one.
+	for drained := false; !drained; {
+		select {
+		case _, open := <-t.lines:
+			if !open {
+				drained = true
+			}
+		default:
+			drained = true
+		}
+	}
+	var uiCh <-chan guard.Answer
+	if t.broker != nil {
+		r := t.broker.Open(req)
+		defer t.broker.Close(r.ID)
+		uiCh = r.C()
+	}
+	select {
+	case l, open := <-t.lines:
+		return l, guard.No, false, open
+	case a := <-uiCh:
+		fmt.Fprintln(t.out, "(answered in the UI)")
+		return "", a, true, true
+	case <-ctx.Done():
+		return "", guard.No, false, false
+	}
+}
+
+func (t *terminalApprover) Approve(ctx context.Context, nodeID int64, tool string, a guard.Action) guard.Answer {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if tool == "plan" {
-		fmt.Fprintf(t.out, "\n[approve] The planner wants to %s\nProceed? [y/N] ", a.Summary)
+		fmt.Fprintf(t.out, "\n[approve] The planner wants to start with this plan:\n  %s\nProceed? [y/N] ", strings.ReplaceAll(a.Summary, "\n", "\n  "))
 	} else {
 		what := "may change target state"
 		if a.Class == guard.Exec {
@@ -243,7 +300,16 @@ func (t *terminalApprover) Approve(_ context.Context, nodeID int64, tool string,
 		}
 		fmt.Fprintf(t.out, "\n[approve] worker #%d wants to %s (%s, %s)\nAllow? [y]es / [a]lways for %q / [N]o: ", nodeID, a.Summary, tool, what, a.Key)
 	}
-	line, _ := t.in.ReadString('\n')
+	line, ans, fromUI, ok := t.ask(ctx, ui.Request{Kind: ui.KindApprove, NodeID: nodeID, Tool: tool, Summary: a.Summary, Key: a.Key, Class: a.Class.String()})
+	switch {
+	case !ok:
+		return guard.No
+	case fromUI:
+		if tool == "plan" && ans == guard.Always {
+			return guard.Yes
+		}
+		return ans
+	}
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "y", "yes":
 		return guard.Yes
@@ -258,10 +324,40 @@ func (t *terminalApprover) Approve(_ context.Context, nodeID int64, tool string,
 }
 
 // Handoff asks the operator to act in the browser window.
-func (t *terminalApprover) Handoff(_ context.Context, nodeID int64, message string) bool {
+func (t *terminalApprover) Handoff(ctx context.Context, nodeID int64, message string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	fmt.Fprintf(t.out, "\n[handoff] worker #%d asks you to: %s\nDo it in the browser window, then press Enter (or type skip): ", nodeID, message)
-	line, err := t.in.ReadString('\n')
-	return err == nil && strings.ToLower(strings.TrimSpace(line)) != "skip"
+	line, ans, fromUI, ok := t.ask(ctx, ui.Request{Kind: ui.KindHandoff, NodeID: nodeID, Tool: "browser_handoff", Summary: message})
+	if !ok {
+		return false
+	}
+	if fromUI {
+		return ans != guard.No
+	}
+	return strings.ToLower(strings.TrimSpace(line)) != "skip"
+}
+
+func cmdUI(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	cfgPath := fs.String("config", config.FileName, "config file")
+	port := fs.Int("port", 0, "port on 127.0.0.1 (0 picks a free one)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	ws, err := openWorkspace(ctx, *cfgPath, false)
+	if err != nil {
+		return err
+	}
+	defer ws.Close()
+	srv, u, err := ui.Start(*port, ui.Options{Engagement: ws.eng, Blobs: ws.blobs})
+	if err != nil {
+		return err
+	}
+	defer srv.Close()
+	fmt.Fprintf(out, "read-only UI for %q: %s\nCtrl+C stops it.\n", ws.cfg.Engagement.Name, u)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	<-ctx.Done()
+	return nil
 }

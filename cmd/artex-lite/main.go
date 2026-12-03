@@ -25,10 +25,11 @@ Use it only on systems you own or are explicitly authorized to test.
 Usage:
   artex-lite init  [-dir DIR] [-name NAME] [-mode lab|engagement]
   artex-lite scope check [-config FILE] TARGET...
-  artex-lite run      [-config FILE] [-max-rounds N] [-no-browser] [-headless] [-allow-shell]
+  artex-lite run      [-config FILE] [-max-rounds N] [-no-browser] [-headless] [-allow-shell] [-no-ui] [-ui-port N]
   artex-lite findings [-config FILE]
   artex-lite report   [-config FILE] [-o FILE]
   artex-lite audit    [-config FILE]
+  artex-lite ui       [-config FILE] [-port N]     read-only UI for a past run
   artex-lite doctor   [-config FILE]
   artex-lite version
 `
@@ -63,6 +64,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdReport(ctx, args[1:], stdout)
 	case "audit":
 		err = cmdAudit(ctx, args[1:], stdout)
+	case "ui":
+		err = cmdUI(ctx, args[1:], stdout)
 	case "version", "-version", "--version":
 		fmt.Fprintf(stdout, "artex-lite %s (%s/%s, %s)\n", version.Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 	case "help", "-h", "-help", "--help":

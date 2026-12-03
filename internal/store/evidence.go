@@ -370,3 +370,40 @@ func nonNil(m map[string][]string) map[string][]string {
 	}
 	return m
 }
+
+// Edge is one exploration-graph edge.
+type Edge struct {
+	Src, Dst int64
+	Rel      string
+}
+
+// Edges returns all edges of the engagement.
+func (e *Engagement) Edges(ctx context.Context) ([]Edge, error) {
+	rows, err := e.s.db.QueryContext(ctx, `SELECT src_id, dst_id, rel FROM edge WHERE engagement_id = ? ORDER BY src_id, dst_id`, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Edge
+	for rows.Next() {
+		var ed Edge
+		if err := rows.Scan(&ed.Src, &ed.Dst, &ed.Rel); err != nil {
+			return nil, err
+		}
+		out = append(out, ed)
+	}
+	return out, rows.Err()
+}
+
+// AllNodes returns every node of the engagement, oldest first.
+func (e *Engagement) AllNodes(ctx context.Context) ([]Node, error) {
+	var out []Node
+	for _, kind := range []string{"begin", "goal", "intent", "fact", "finding", "hint", "digest"} {
+		ns, err := e.Nodes(ctx, kind)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ns...)
+	}
+	return out, nil
+}
