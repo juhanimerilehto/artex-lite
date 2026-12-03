@@ -142,6 +142,39 @@ WHERE engagement_id = ? AND url LIKE ? ESCAPE '\' ORDER BY id DESC`, e.ID, "%"+e
 	return out, rows.Err()
 }
 
+// RequestRef is a recorded request for the workers' "already fetched" list.
+type RequestRef struct {
+	ID          int64
+	Method      string
+	URL         string
+	Status      int
+	RespBodySHA string
+}
+
+// RecentRequests returns the newest HTTP and browser exchanges, one per
+// method and URL (the latest), at most limit.
+func (e *Engagement) RecentRequests(ctx context.Context, limit int) ([]RequestRef, error) {
+	rows, err := e.s.db.QueryContext(ctx, `SELECT id, method, url, COALESCE(status, 0), COALESCE(resp_body_sha, '')
+FROM exchange WHERE engagement_id = ? AND source IN ('http', 'browser') ORDER BY id DESC`, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RequestRef
+	seen := map[string]bool{}
+	for rows.Next() && len(out) < limit {
+		var x RequestRef
+		if err := rows.Scan(&x.ID, &x.Method, &x.URL, &x.Status, &x.RespBodySHA); err != nil {
+			return nil, err
+		}
+		if k := x.Method + " " + x.URL; !seen[k] {
+			seen[k] = true
+			out = append(out, x)
+		}
+	}
+	return out, rows.Err()
+}
+
 // Exchange returns one exchange of this engagement.
 func (e *Engagement) Exchange(ctx context.Context, id int64) (*Exchange, error) {
 	var (

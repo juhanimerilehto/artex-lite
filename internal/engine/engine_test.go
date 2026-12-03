@@ -38,6 +38,7 @@ type scripted struct {
 	planner []turn
 	worker  []turn
 	t       *testing.T
+	tasks   []string // first user message of each worker session
 }
 
 func (s *scripted) next(req llm.CompletionRequest) turn {
@@ -46,6 +47,16 @@ func (s *scripted) next(req llm.CompletionRequest) turn {
 	q := &s.worker
 	if strings.HasPrefix(strings.Join(req.System, "\n"), "You are the planner") {
 		q = &s.planner
+	}
+	if q == &s.worker && len(req.Messages) > 0 {
+		for _, m := range req.Messages {
+			for _, blk := range m.Content {
+				txt := blk.Text
+				if strings.Contains(txt, "## Your intent") && (len(s.tasks) == 0 || s.tasks[len(s.tasks)-1] != txt) {
+					s.tasks = append(s.tasks, txt)
+				}
+			}
+		}
 	}
 	if len(*q) == 0 {
 		return turn{text: "nothing more to do"}
@@ -502,5 +513,39 @@ func TestIntentCapEndsOnlyThatIntent(t *testing.T) {
 	}
 	if f.hits["GET /"] > 5 {
 		t.Fatalf("%d requests after a 400-token cap", f.hits["GET /"])
+	}
+}
+
+func TestWorkersSeeWhatWasAlreadyFetched(t *testing.T) {
+	f := newFixture(t, scope.ModeLab)
+	ctx := context.Background()
+	f.cfg.Approver = &approver{plan: guard.Yes}
+	prov := &scripted{t: t,
+		planner: []turn{
+			{tool: "add_intent", input: map[string]any{"title": "Fetch the home page", "priority": 9}},
+			{tool: "add_intent", input: map[string]any{"title": "Look at the home page again", "priority": 1}},
+			{text: "queued"},
+		},
+		worker: []turn{
+			{tool: "http_request", input: map[string]any{"method": "GET", "url": f.srv.URL + "/"}},
+			{tool: "http_request", input: map[string]any{"method": "GET", "url": f.srv.URL + "/"}},
+			{text: "fetched it"},
+			{text: "found it in the store"},
+		},
+	}
+	f.cfg.Provider = prov
+	if _, err := Run(ctx, f.cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(prov.tasks) < 2 {
+		t.Fatalf("worker tasks = %d: %q", len(prov.tasks), prov.tasks)
+	}
+	if strings.Contains(prov.tasks[0], "Already fetched") {
+		t.Fatalf("first worker had nothing fetched yet:\n%s", prov.tasks[0])
+	}
+	second := prov.tasks[1]
+	want := "- exchange 2: GET " + f.srv.URL + "/ -> 200"
+	if !strings.Contains(second, "## Already fetched") || !strings.Contains(second, want) || strings.Count(second, "GET "+f.srv.URL+"/ ") != 1 {
+		t.Fatalf("second worker's task should list the latest fetch once (%q):\n%s", want, second)
 	}
 }

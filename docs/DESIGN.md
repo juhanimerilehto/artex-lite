@@ -80,6 +80,9 @@ This file records the decisions the code depends on.
     caps one worker session: the intent ends `exhausted` and the run goes on, so one task
     cannot spend the whole budget. The planner is told not to queue an exhausted task again
     in the same form.
+15b. **Workers know what was fetched.** Each worker's task lists the latest recorded
+    request per method and URL (up to 40, with exchange id, status and size), so it searches
+    a stored spec, bundle or login response instead of requesting it again.
 16. **Evidence once per exchange.** The report and the UI group a finding's quotes by
     exchange and show one excerpt that contains every quote, each one marked.
 17. **Spend is visible.** Every model call is stored with its node, its input (including
@@ -105,3 +108,4 @@ This file records the decisions the code depends on.
    stored responses, 32k context default, no re-queuing of exhausted intents: done.
 8. Measurement: token use per intent and planner (report, UI, run log); local `decode` tool: done.
 9. Model calls survive dropped connections: retried, then paused: done.
+10. Workers see the already-fetched list: done.
