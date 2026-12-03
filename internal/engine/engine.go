@@ -23,6 +23,7 @@ import (
 	"github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/tool"
 
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/browser"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
@@ -45,6 +46,8 @@ type Config struct {
 	Model      string
 	Approver   guard.Approver
 	Log        io.Writer
+	Browser    *browser.Browser // nil: no browser tools
+	Operator   Operator         // nil: browser handoff unavailable
 
 	Include, Exclude []string // shown to the agents
 	TaskTokens       int      // stop when this many tokens are spent (0: no limit)
@@ -275,6 +278,9 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 	}()
 
 	tools := []tool.CoreTool{r.httpTool(id), r.recordAssetTool(id), r.recordFactTool(id), r.reportFindingTool(id)}
+	if r.Browser != nil {
+		tools = append(tools, r.browserTools(id)...)
+	}
 	scopeText := fmt.Sprintf("## Scope\nMode: %s\nInclude: %s\nExclude: %s",
 		r.Gate.Mode(), list(r.Include), list(r.Exclude))
 	task := fmt.Sprintf("## Your intent (#%d)\n%s\n\n%s", id, payloadField(n.Payload, "title"), payloadField(n.Payload, "detail"))

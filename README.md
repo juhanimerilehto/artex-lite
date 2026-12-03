@@ -9,8 +9,8 @@ no Node. You get one binary and one SQLite file per workspace, and scope is enfo
 inside the binary.
 
 > **Status: early development.** The agent loop runs end to end: planner, one worker,
-> scope-gated HTTP with recorded evidence, verified findings, audit log and report.
-> The browser tool for authenticated testing is next. See [docs/DESIGN.md](docs/DESIGN.md).
+> scope-gated HTTP and browser with recorded evidence, verified findings, audit log and
+> report. Next: guard hardening and optional tool manifests. See [docs/DESIGN.md](docs/DESIGN.md).
 
 **Use it only on systems you own or are explicitly authorized to test.** See [NOTICE.md](NOTICE.md).
 
@@ -40,6 +40,9 @@ artex-lite findings
 artex-lite report -o report.md
 ```
 
+When a page needs a login, the worker asks you to sign in yourself in the browser
+window (`[handoff]` in the terminal), then carries on with your session.
+
 For a local practice target, OWASP Juice Shop works well:
 `docker run --rm -p 3000:3000 bkimminich/juice-shop`, then scope `localhost` in lab mode.
 
@@ -49,7 +52,7 @@ For a local practice target, OWASP Juice Shop works well:
 | --- | --- |
 | `init` | Writes `artex-lite.toml` and creates the workspace database |
 | `scope check <host>...` | Shows whether the scope gate allows each target, and why |
-| `run` | Runs the planner and worker loop; asks you to approve the first plan and, in engagement mode, every state-changing request |
+| `run` | Runs the planner and worker loop; asks you to approve the first plan and, in engagement mode, every state-changing request. Uses your installed Chrome or Edge (own profile) when found; `-no-browser` turns it off, `-headless` hides the window |
 | `findings` | Lists verified findings |
 | `report -o FILE` | Writes a Markdown report built only from recorded evidence |
 | `audit` | Prints the tool-call log and verifies its hash chain |
@@ -65,6 +68,7 @@ For a local practice target, OWASP Juice Shop works well:
 | `internal/store` | SQLite schema, exploration graph, intent claim/lease |
 | `internal/config` | `artex-lite.toml` loading and validation |
 | `internal/recorder` | Scope-gated HTTP client; exchanges and bodies as evidence |
+| `internal/browser` | Chrome/Edge over CDP: scope-enforcing proxy, evidence from network events |
 | `internal/guard` | Approval policy and the hash-chained audit of every tool call |
 | `internal/engine` | Planner / worker loop on the Norma runtime, tools, prompts |
 | `internal/report` | Markdown report from the store |

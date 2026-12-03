@@ -14,6 +14,8 @@ import (
 
 	"github.com/Autumn-27/norma/llm"
 
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/browser"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/doctor"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/report"
@@ -263,5 +265,73 @@ func TestBudgetStopsTheRun(t *testing.T) {
 	}
 	if out.Reason != "budget" || len(f.hits) != 0 {
 		t.Fatalf("outcome = %+v, hits = %v", out, f.hits)
+	}
+}
+
+type fakeOperator struct{ asked []string }
+
+func (o *fakeOperator) Handoff(_ context.Context, _ int64, msg string) bool {
+	o.asked = append(o.asked, msg)
+	return true
+}
+
+func TestEndToEndWithBrowser(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts Chrome")
+	}
+	exe := doctor.FindBrowser()
+	if exe == "" {
+		t.Skip("no Chrome or Edge installed")
+	}
+	f := newFixture(t, scope.ModeLab)
+	ctx := context.Background()
+	br := browser.New(f.eng, f.cfg.Gate, f.blobs, browser.Options{ExecPath: exe, ProfileDir: filepath.Join(t.TempDir(), "profile"), Headless: true})
+	defer br.Close()
+	op := &fakeOperator{}
+	f.cfg.Browser, f.cfg.Operator = br, op
+	f.cfg.Approver = &approver{plan: guard.Yes}
+	f.cfg.Provider = &scripted{t: t,
+		planner: []turn{
+			{tool: "add_intent", input: map[string]any{"title": "Look at the shop in the browser", "detail": "open /"}},
+			{text: "queued"},
+			{tool: "finish", input: map[string]any{"summary": "done"}},
+			{text: "done"},
+		},
+		worker: []turn{
+			{tool: "browser_navigate", input: map[string]any{"url": f.srv.URL + "/"}},
+			{tool: "browser_navigate", input: map[string]any{"url": "http://198.51.100.7/"}},
+			{tool: "browser_handoff", input: map[string]any{"request": "sign in as the test user"}},
+			{tool: "report_finding", input: map[string]any{"title": "Framework disclosed", "severity": "info", "description": "d",
+				"evidence": []any{map[string]any{"exchange_id": 1, "quote": "X-Powered-By: Express"}}}},
+			{text: "Checked the shop in the browser."},
+		},
+	}
+	out, err := Run(ctx, f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Reason != "finished" {
+		t.Fatalf("outcome = %+v", out)
+	}
+	x, err := f.eng.Exchange(ctx, 1)
+	if err != nil || x.Source != "browser" {
+		t.Fatalf("exchange 1 = %+v %v, want the browser's document", x, err)
+	}
+	findings, _ := f.eng.Findings(ctx)
+	if len(findings) != 1 || findings[0].Status != "verified" {
+		t.Fatalf("findings = %+v", findings)
+	}
+	if len(op.asked) != 0 {
+		t.Fatalf("a headless browser handed off to the operator: %v", op.asked)
+	}
+	calls, _ := f.eng.ToolCalls(ctx)
+	scopeDenied := false
+	for _, c := range calls {
+		if c.Tool == "browser_navigate" && c.Decision == "deny" && c.DecidedBy == "scope" {
+			scopeDenied = true
+		}
+	}
+	if !scopeDenied {
+		t.Fatal("out-of-scope browser navigation was not denied and audited")
 	}
 }
