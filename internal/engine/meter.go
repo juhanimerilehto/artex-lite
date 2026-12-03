@@ -12,23 +12,35 @@ import (
 // ErrBudget stops a session when the engagement's token budget is spent.
 var ErrBudget = errors.New("token budget reached")
 
+// ErrIntentBudget stops one worker session at the per-intent token cap; the
+// run goes on with the next intent.
+var ErrIntentBudget = errors.New("intent token cap reached")
+
 // meter wraps the provider for one session. It enforces the token budget
 // before every model call (so a long task stops mid-way instead of finishing
 // far over budget) and remembers why the last reply ended.
 type meter struct {
 	inner llm.Provider
 	base  int // tokens spent before this session
-	limit int // 0: no limit
+	limit int // engagement budget; 0: no limit
+	cap   int // this session's own cap; 0: no cap
 
 	mu       sync.Mutex
 	used     int
 	lastStop string
 }
 
-func (m *meter) over() bool {
+// check returns ErrBudget or ErrIntentBudget once a limit is reached.
+func (m *meter) check() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.limit > 0 && m.base+m.used >= m.limit
+	switch {
+	case m.limit > 0 && m.base+m.used >= m.limit:
+		return ErrBudget
+	case m.cap > 0 && m.used >= m.cap:
+		return ErrIntentBudget
+	}
+	return nil
 }
 
 func (m *meter) record(u llm.Usage, stop string) {
@@ -48,8 +60,8 @@ func (m *meter) LastStop() string {
 
 func (m *meter) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 	return func(yield func(llm.StreamEvent, error) bool) {
-		if m.over() {
-			yield(llm.StreamEvent{}, ErrBudget)
+		if err := m.check(); err != nil {
+			yield(llm.StreamEvent{}, err)
 			return
 		}
 		var u llm.Usage
@@ -73,8 +85,8 @@ func (m *meter) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2
 }
 
 func (m *meter) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
-	if m.over() {
-		return llm.Message{}, "", llm.Usage{}, ErrBudget
+	if err := m.check(); err != nil {
+		return llm.Message{}, "", llm.Usage{}, err
 	}
 	msg, stop, u, err := m.inner.Complete(ctx, req)
 	m.record(u, stop)

@@ -59,7 +59,8 @@ func (r *run) execTool(ctx context.Context, nodeID int64) tool.CoreTool {
 	t := tool.Build(tool.Spec{
 		Name: "run_command",
 		Description: "Run an allowed security tool (nmap, httpx, nuclei, ffuf, curl, ...) as an argument list, without a shell: " +
-			"no pipes, redirection or chaining. Every target argument must be in scope. Output is recorded as an exchange you can quote.",
+			"no pipes, redirection or chaining. Every target argument must be in scope. Commands run in the workspace's work directory: " +
+			"write and read files there with relative paths (absolute paths and \"..\" are refused for output files). Output is recorded as an exchange you can quote.",
 		Schema: obj(map[string]any{
 			"command":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "description": `program and arguments, e.g. ["nmap", "-sV", "-p", "80,443", "192.168.56.10"]`},
 			"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": int(maxExecTime / time.Second)},
@@ -131,7 +132,7 @@ func (r *run) runCommand(ctx context.Context, nodeID int64, argv []string, timeo
 	r.logf("[worker #%d] ran %s -> exit %d (exchange %d)", nodeID, strings.Join(argv, " "), exit, id)
 	text := out.buf.String()
 	if len(text) > maxBodyToModel {
-		text = text[:maxBodyToModel] + fmt.Sprintf("\n[... %d more bytes stored in the exchange]", len(text)-maxBodyToModel)
+		text = text[:maxBodyToModel] + fmt.Sprintf("\n[... %d more bytes stored; use search_exchange or read_exchange with exchange_id %d]", len(text)-maxBodyToModel, id)
 	}
 	return tool.Text(fmt.Sprintf("exchange_id: %d\nexit status %d\n\n%s", id, exit, text)), nil
 }

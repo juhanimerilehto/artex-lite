@@ -155,7 +155,7 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 		Approver: approver, Operator: approver, Browser: br,
 		Log:     out,
 		Include: cfg.Scope.Include, Exclude: cfg.Scope.Exclude,
-		TaskTokens: cfg.Budget.TaskTokens, IntentTurns: cfg.Budget.IntentTurns, MaxRounds: *maxRounds,
+		TaskTokens: cfg.Budget.TaskTokens, IntentTokens: cfg.Budget.IntentTokens, ContextTokens: cfg.Budget.ContextTokens, IntentTurns: cfg.Budget.IntentTurns, MaxRounds: *maxRounds,
 	})
 	if err != nil {
 		return err

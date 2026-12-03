@@ -37,6 +37,8 @@ type Config struct {
 	} `toml:"llm"`
 	Budget struct {
 		TaskTokens        int     `toml:"task_tokens"`
+		IntentTokens      int     `toml:"intent_tokens"`
+		ContextTokens     int     `toml:"context_tokens"`
 		IntentTurns       int     `toml:"intent_turns"`
 		RequestsPerSecond float64 `toml:"requests_per_second"`
 	} `toml:"budget"`
@@ -51,6 +53,8 @@ type Config struct {
 // Defaults applied when the file leaves a value out.
 const (
 	DefaultTaskTokens        = 300_000
+	DefaultIntentTokens      = 150_000 // one intent cannot eat the whole budget
+	DefaultContextTokens     = 64_000  // old tool outputs are cleared past ~60% of this
 	DefaultIntentTurns       = 40
 	DefaultRequestsPerSecond = 5 // "quiet": per target host, bursts of 20 allowed
 )
@@ -91,6 +95,12 @@ func (c *Config) applyDefaults() {
 	if c.Budget.IntentTurns == 0 {
 		c.Budget.IntentTurns = DefaultIntentTurns
 	}
+	if c.Budget.IntentTokens == 0 {
+		c.Budget.IntentTokens = DefaultIntentTokens
+	}
+	if c.Budget.ContextTokens == 0 {
+		c.Budget.ContextTokens = DefaultContextTokens
+	}
 	if c.Budget.RequestsPerSecond == 0 {
 		c.Budget.RequestsPerSecond = DefaultRequestsPerSecond
 	}
@@ -114,7 +124,7 @@ func (c *Config) validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("llm.provider %q is not supported (anthropic, openai, ollama)", c.LLM.Provider))
 	}
-	if c.Budget.TaskTokens < 0 || c.Budget.IntentTurns < 0 || c.Budget.RequestsPerSecond < 0 {
+	if c.Budget.TaskTokens < 0 || c.Budget.IntentTokens < 0 || c.Budget.ContextTokens < 0 || c.Budget.IntentTurns < 0 || c.Budget.RequestsPerSecond < 0 {
 		errs = append(errs, errors.New("budget values must be positive"))
 	}
 	return errors.Join(errs...)
@@ -164,7 +174,9 @@ base_url = ""            # optional, e.g. http://localhost:11434 for ollama
 # api_key_env = "ANTHROPIC_API_KEY"   # the key itself is never stored here
 
 [budget]
-task_tokens = %d
+task_tokens = %d     # whole engagement; the run pauses when reached
+intent_tokens = %d   # one task; it ends as exhausted when reached
+context_tokens = %d   # older tool outputs are dropped from the prompt past ~60%% of this
 intent_turns = %d
 requests_per_second = %d   # per target host; short bursts are allowed
 
@@ -173,7 +185,7 @@ requests_per_second = %d   # per target host; short bursts are allowed
 # (nmap, httpx, nuclei, ffuf, curl, ...). Shells, interpreters and
 # destructive tools stay blocked whatever is listed here.
 allow = []
-`, name, mode, includeHint, DefaultTaskTokens, DefaultIntentTurns, DefaultRequestsPerSecond)
+`, name, mode, includeHint, DefaultTaskTokens, DefaultIntentTokens, DefaultContextTokens, DefaultIntentTurns, DefaultRequestsPerSecond)
 }
 
 // WriteTemplate creates dir/artex-lite.toml; it refuses to overwrite.

@@ -23,7 +23,7 @@ import (
 
 // maxBodyToModel bounds how much of a response body the model sees. The full
 // body (up to recorder.MaxBody) is still stored as evidence.
-const maxBodyToModel = 16000
+const maxBodyToModel = 6000
 
 func obj(props map[string]any, required ...string) map[string]any {
 	return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
@@ -163,7 +163,7 @@ func renderResponse(res *recorder.Result) string {
 		fmt.Fprintf(&b, "[binary body, %d bytes]", len(res.Body))
 	case len(res.Body) > maxBodyToModel:
 		b.Write(res.Body[:maxBodyToModel])
-		fmt.Fprintf(&b, "\n[... %d more bytes stored in the exchange]", len(res.Body)-maxBodyToModel)
+		fmt.Fprintf(&b, "\n[... %d more bytes stored; use search_exchange or read_exchange with exchange_id %d]", len(res.Body)-maxBodyToModel, res.ExchangeID)
 	default:
 		b.Write(res.Body)
 	}

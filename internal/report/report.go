@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/evidence"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
 )
@@ -59,8 +60,8 @@ func Write(ctx context.Context, w io.Writer, eng *store.Engagement, blobs *recor
 		}
 		for i, f := range findings {
 			fmt.Fprintf(w, "\n### %d. %s\n\n**Severity:** %s · **Status:** %s\n\n%s\n", i+1, f.Title, f.Severity, f.Status, f.Description)
-			for _, ev := range f.Evidence {
-				if err := writeEvidence(ctx, w, eng, blobs, ev); err != nil {
+			for _, g := range evidence.GroupByExchange(f.Evidence) {
+				if err := writeEvidence(ctx, w, eng, blobs, g); err != nil {
 					return err
 				}
 			}
@@ -93,24 +94,38 @@ func Write(ctx context.Context, w io.Writer, eng *store.Engagement, blobs *recor
 	return nil
 }
 
-func writeEvidence(ctx context.Context, w io.Writer, eng *store.Engagement, blobs *recorder.Blobs, ev store.Evidence) error {
-	x, err := eng.Exchange(ctx, ev.ExchangeID)
+// writeEvidence prints one exchange once, with all of its quotes and one
+// excerpt that shows each of them.
+func writeEvidence(ctx context.Context, w io.Writer, eng *store.Engagement, blobs *recorder.Blobs, g evidence.Group) error {
+	x, err := eng.Exchange(ctx, g.ExchangeID)
 	if err != nil {
 		return err
 	}
 	body, _ := blobs.Get(x.RespBodySHA)
-	text := recorder.ResponseText(x, body)
-	if len(text) > maxExcerpt {
-		if i := strings.Index(text, ev.Quote); i > maxExcerpt-len(ev.Quote) && i >= 0 {
-			start := max(0, i-maxExcerpt/2)
-			text = "...\n" + text[start:min(len(text), start+maxExcerpt)] + "\n..."
-		} else {
-			text = text[:maxExcerpt] + "\n..."
-		}
+	text := evidence.Excerpt(recorder.ResponseText(x, body), g.Quotes, maxExcerpt)
+	fmt.Fprintf(w, "\n**Evidence: exchange %d**, %s %s (%d %s)\n\n", x.ID, x.Method, x.URL, x.Status, http.StatusText(x.Status))
+	for _, q := range g.Quotes {
+		fmt.Fprintf(w, "- quote: %s\n", inlineCode(q))
 	}
-	fmt.Fprintf(w, "\n**Evidence: exchange %d**, %s %s (%d %s), quote: `%s`\n\n```http\n%s\n```\n",
-		x.ID, x.Method, x.URL, x.Status, http.StatusText(x.Status), ev.Quote, text)
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	fmt.Fprintf(w, "\n%shttp\n%s\n%s\n", fence, text, fence)
 	return nil
+}
+
+// inlineCode wraps s in a backtick run longer than any inside it.
+func inlineCode(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	tick := "`"
+	for strings.Contains(s, tick) {
+		tick += "`"
+	}
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		return tick + " " + s + " " + tick
+	}
+	return tick + s + tick
 }
 
 func deniedCalls(calls []store.ToolCall) []store.ToolCall {
