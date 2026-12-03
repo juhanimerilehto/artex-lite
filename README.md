@@ -10,7 +10,8 @@ inside the binary.
 
 > **Status: early development.** The agent loop runs end to end: planner, one worker,
 > scope-gated HTTP and browser with recorded evidence, verified findings, audit log and
-> report. Next: guard hardening and optional tool manifests. See [docs/DESIGN.md](docs/DESIGN.md).
+> report, and installed security tools through a policy-checked `run_command`.
+> Next: the minimal web UI. See [docs/DESIGN.md](docs/DESIGN.md).
 
 **Use it only on systems you own or are explicitly authorized to test.** See [NOTICE.md](NOTICE.md).
 
@@ -52,7 +53,7 @@ For a local practice target, OWASP Juice Shop works well:
 | --- | --- |
 | `init` | Writes `artex-lite.toml` and creates the workspace database |
 | `scope check <host>...` | Shows whether the scope gate allows each target, and why |
-| `run` | Runs the planner and worker loop; asks you to approve the first plan and, in engagement mode, every state-changing request. Uses your installed Chrome or Edge (own profile) when found; `-no-browser` turns it off, `-headless` hides the window |
+| `run` | Runs the planner and worker loop; asks you to approve the first plan and, in engagement mode, every state-changing request. Uses your installed Chrome or Edge (own profile) when found; `-no-browser` turns it off, `-headless` hides the window. Installed tools (nmap, httpx, nuclei, ffuf, curl, ...) run through `run_command`: in lab mode you approve each program once; in engagement mode only with `-allow-shell`, approved per call |
 | `findings` | Lists verified findings |
 | `report -o FILE` | Writes a Markdown report built only from recorded evidence |
 | `audit` | Prints the tool-call log and verifies its hash chain |
@@ -69,6 +70,8 @@ For a local practice target, OWASP Juice Shop works well:
 | `internal/config` | `artex-lite.toml` loading and validation |
 | `internal/recorder` | Scope-gated HTTP client; exchanges and bodies as evidence |
 | `internal/browser` | Chrome/Edge over CDP: scope-enforcing proxy, evidence from network events |
+| `internal/cmdpolicy` | Which commands may run: built-in deny list, allow list, target arguments |
+| `internal/ratelimit` | Per-host pacing (quiet by default) |
 | `internal/guard` | Approval policy and the hash-chained audit of every tool call |
 | `internal/engine` | Planner / worker loop on the Norma runtime, tools, prompts |
 | `internal/report` | Markdown report from the store |

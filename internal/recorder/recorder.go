@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ratelimit"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
 )
@@ -72,9 +73,10 @@ func (b *Blobs) path(sha string) string { return filepath.Join(b.dir, sha[:2], s
 
 // Recorder sends and records HTTP requests for one engagement.
 type Recorder struct {
-	eng    *store.Engagement
-	blobs  *Blobs
-	client *http.Client
+	eng     *store.Engagement
+	blobs   *Blobs
+	client  *http.Client
+	limiter *ratelimit.PerHost
 }
 
 // Options configure a Recorder.
@@ -83,6 +85,8 @@ type Options struct {
 	InsecureTLS bool
 	// Timeout bounds one request, response body included. Default 30s.
 	Timeout time.Duration
+	// Limiter paces requests per host; nil means no limit.
+	Limiter *ratelimit.PerHost
 }
 
 // New returns a Recorder whose requests are confined by gate.
@@ -99,8 +103,9 @@ func New(eng *store.Engagement, gate *scope.Gate, blobs *Blobs, opt Options) *Re
 		MaxIdleConnsPerHost:   4,
 	}
 	return &Recorder{
-		eng:   eng,
-		blobs: blobs,
+		eng:     eng,
+		blobs:   blobs,
+		limiter: opt.Limiter,
 		client: &http.Client{
 			Transport:     tr,
 			Timeout:       opt.Timeout,
@@ -135,6 +140,9 @@ func (r *Recorder) Do(ctx context.Context, nodeID int64, req *http.Request) (*Re
 		req.ContentLength = int64(len(reqBody))
 	}
 	req = req.WithContext(ctx)
+	if err := r.limiter.Wait(ctx, req.URL.Hostname()); err != nil {
+		return nil, err
+	}
 	started := time.Now()
 	resp, err := r.client.Do(req)
 	if err != nil {
@@ -182,6 +190,11 @@ func (r *Recorder) Do(ctx context.Context, nodeID int64, req *http.Request) (*Re
 // checked against it: status line, "Name: value" header lines, blank line, body.
 func ResponseText(x *store.Exchange, body []byte) string {
 	var b strings.Builder
+	if x.Source == "exec" {
+		fmt.Fprintf(&b, "exit status %d\n\n", x.Status)
+		b.Write(body)
+		return b.String()
+	}
 	fmt.Fprintf(&b, "HTTP %d %s\n", x.Status, http.StatusText(x.Status))
 	names := make([]string, 0, len(x.RespHeaders))
 	for k := range x.RespHeaders {

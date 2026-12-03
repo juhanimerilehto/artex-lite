@@ -79,11 +79,17 @@ func classifyHTTP(input json.RawMessage) (guard.Action, error) {
 	if readMethods[in.Method] {
 		class = guard.Read
 	}
-	return guard.Action{
+	a := guard.Action{
 		Class:   class,
 		Key:     "http_request " + in.Method + " " + u.Hostname(),
 		Summary: in.Method + " " + u.String(),
-	}, nil
+	}
+	for k := range in.Headers {
+		if strings.EqualFold(k, "host") {
+			a.Deny, a.DenyBy = "setting the Host header is not allowed; put the host in the URL", "rule"
+		}
+	}
+	return a, nil
 }
 
 func (r *run) httpTool(nodeID int64) tool.CoreTool {

@@ -14,7 +14,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Autumn-27/norma/agentcore"
@@ -24,7 +26,9 @@ import (
 	"github.com/Autumn-27/norma/tool"
 
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/browser"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/cmdpolicy"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ratelimit"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
@@ -49,6 +53,12 @@ type Config struct {
 	Browser    *browser.Browser // nil: no browser tools
 	Operator   Operator         // nil: browser handoff unavailable
 
+	// AllowExec offers run_command in engagement mode (lab mode always has it).
+	AllowExec bool
+	ExecAllow []string           // programs added to the built-in allow list
+	WorkDir   string             // working directory for commands
+	Limiter   *ratelimit.PerHost // per-host pacing for the command proxy
+
 	Include, Exclude []string // shown to the agents
 	TaskTokens       int      // stop when this many tokens are spent (0: no limit)
 	IntentTurns      int      // max model turns per worker
@@ -67,10 +77,15 @@ type Outcome struct {
 
 type run struct {
 	Config
-	eng   *store.Engagement
-	rec   *recorder.Recorder
-	blobs *recorder.Blobs
-	guard *guard.Guard
+	eng    *store.Engagement
+	rec    *recorder.Recorder
+	blobs  *recorder.Blobs
+	guard  *guard.Guard
+	policy *cmdpolicy.Policy
+
+	execProxyOnce sync.Once
+	execProxyP    *browser.Proxy
+	execProxyErr  error
 }
 
 func (r *run) logf(format string, args ...any) {
@@ -94,8 +109,17 @@ func Run(ctx context.Context, cfg Config) (Outcome, error) {
 	if cfg.IntentTurns == 0 {
 		cfg.IntentTurns = 40
 	}
+	if cfg.WorkDir == "" {
+		cfg.WorkDir = os.TempDir()
+	}
 	r := &run{Config: cfg, eng: cfg.Engagement, rec: cfg.Recorder, blobs: cfg.Blobs,
-		guard: guard.New(cfg.Engagement, cfg.Gate.Mode(), cfg.Approver)}
+		guard:  guard.New(cfg.Engagement, cfg.Gate.Mode(), cfg.Approver),
+		policy: cmdpolicy.New(cfg.Gate, cfg.ExecAllow)}
+	defer func() {
+		if r.execProxyP != nil {
+			r.execProxyP.Close()
+		}
+	}()
 	out, err := r.loop(ctx)
 	state := "paused"
 	if out.Reason == "finished" || out.Reason == "nothing_left" {
@@ -280,6 +304,9 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 	tools := []tool.CoreTool{r.httpTool(id), r.recordAssetTool(id), r.recordFactTool(id), r.reportFindingTool(id)}
 	if r.Browser != nil {
 		tools = append(tools, r.browserTools(id)...)
+	}
+	if r.Gate.Mode() == scope.ModeLab || r.AllowExec {
+		tools = append(tools, r.execTool(ctx, id))
 	}
 	scopeText := fmt.Sprintf("## Scope\nMode: %s\nInclude: %s\nExclude: %s",
 		r.Gate.Mode(), list(r.Include), list(r.Exclude))

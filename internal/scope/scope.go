@@ -193,6 +193,34 @@ func (g *Gate) Check(ctx context.Context, target string) Decision {
 	return d
 }
 
+// CheckPrefix decides whether a whole address range (a CIDR argument to a
+// scanner) may be targeted: it must lie inside one included range and must not
+// overlap any excluded range or contain a sensitive address.
+func (g *Gate) CheckPrefix(p netip.Prefix) Decision {
+	p = p.Masked()
+	d := Decision{Target: p.String(), Host: p.String()}
+	for _, x := range g.exclude.nets {
+		if x.Overlaps(p) {
+			d.Reason = "range overlaps an exclude rule (" + x.String() + ")"
+			return d
+		}
+	}
+	for _, in := range g.include.nets {
+		if in.Bits() <= p.Bits() && in.Contains(p.Addr()) {
+			for _, m := range metadataAddrs {
+				if p.Contains(m) && !in.Contains(m) {
+					d.Reason = "range contains a metadata address"
+					return d
+				}
+			}
+			d.Allowed, d.Reason = true, "range is inside included range "+in.String()
+			return d
+		}
+	}
+	d.Reason = "range is not inside any included range"
+	return d
+}
+
 func (g *Gate) checkIP(d Decision, ip netip.Addr) Decision {
 	if reason := g.addrDenied(ip, false); reason != "" {
 		d.Reason = reason
@@ -206,13 +234,23 @@ func (g *Gate) checkIP(d Decision, ip netip.Addr) Decision {
 
 // addrDenied returns "" when a passes, otherwise the reason it is denied.
 // byName says the host was included by a name rule, not by a range.
+// An IPv6 address that embeds an IPv4 one (NAT64, 6to4) must pass for both.
 func (g *Gate) addrDenied(a netip.Addr, byName bool) string {
 	a = a.Unmap()
+	if v4, ok := embeddedIPv4(a); ok && !g.include.matchAddr(a) {
+		if reason := g.addrDenied(v4, byName); reason != "" {
+			return fmt.Sprintf("embeds %s, which is denied: %s", v4, reason)
+		}
+	}
+	return g.addrDeniedOne(a, byName)
+}
+
+func (g *Gate) addrDeniedOne(a netip.Addr, byName bool) string {
 	if g.exclude.matchAddr(a) {
 		return "address matches an exclude rule"
 	}
 	inRange := g.include.matchAddr(a)
-	if g.mode == ModeLab && !(a.IsLoopback() || a.IsPrivate()) {
+	if g.mode == ModeLab && !inward(a) {
 		return "lab mode allows only loopback and private addresses"
 	}
 	if sensitive(a) && !inRange {
@@ -226,7 +264,7 @@ func (g *Gate) addrDenied(a netip.Addr, byName bool) string {
 	}
 	// Included by name: public addresses are fine in engagement mode, inward
 	// addresses need an explicit range so a hostname cannot pivot inward.
-	if (a.IsLoopback() || a.IsPrivate()) && g.mode != ModeLab {
+	if inward(a) && g.mode != ModeLab {
 		return "host is in scope by name but resolves inward; add a CIDR include rule to allow"
 	}
 	return ""
@@ -236,6 +274,37 @@ var metadataAddrs = []netip.Addr{
 	netip.MustParseAddr("169.254.169.254"), // AWS, GCP, Azure, OpenStack
 	netip.MustParseAddr("fd00:ec2::254"),   // AWS IPv6
 	netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud
+}
+
+// cgnat is the carrier-grade NAT range, used inside providers and overlay
+// networks (for example Tailscale): treat it like private space.
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// inward reports addresses that point into the operator's own networks.
+func inward(a netip.Addr) bool {
+	return a.IsLoopback() || a.IsPrivate() || cgnat.Contains(a)
+}
+
+var (
+	nat64WellKnown = netip.MustParsePrefix("64:ff9b::/96")
+	nat64Local     = netip.MustParsePrefix("64:ff9b:1::/48")
+	sixToFour      = netip.MustParsePrefix("2002::/16")
+)
+
+// embeddedIPv4 returns the IPv4 address carried inside a NAT64 or 6to4
+// IPv6 address, which a translating gateway would actually reach.
+func embeddedIPv4(a netip.Addr) (netip.Addr, bool) {
+	if !a.Is6() || a.Is4In6() {
+		return netip.Addr{}, false
+	}
+	b := a.As16()
+	switch {
+	case nat64WellKnown.Contains(a), nat64Local.Contains(a):
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true
+	case sixToFour.Contains(a):
+		return netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}), true
+	}
+	return netip.Addr{}, false
 }
 
 func sensitive(a netip.Addr) bool {
@@ -252,7 +321,7 @@ func sensitive(a netip.Addr) bool {
 func labPrefix(p netip.Prefix) bool {
 	a := p.Masked().Addr()
 	last := lastAddr(p)
-	ok := func(x netip.Addr) bool { return x.IsLoopback() || x.IsPrivate() }
+	ok := inward
 	return ok(a) && ok(last)
 }
 
@@ -360,10 +429,35 @@ func normalizeHost(target string) (string, error) {
 	if _, err := netip.ParseAddr(t); err == nil {
 		return t, nil
 	}
+	if numericHost(t) {
+		return "", fmt.Errorf("%q is a non-standard way of writing an IP address; write it as a dotted quad", target)
+	}
 	if !validHostname(t) {
 		return "", fmt.Errorf("%q is not a valid host name", target)
 	}
 	return t, nil
+}
+
+// numericHost reports host names made only of numeric or hex labels, such as
+// 2130706433, 127.1, 0x7f.0.0.1 or 0177.0.0.1. Some resolvers turn these into
+// addresses; the gate refuses them so every target is written plainly.
+func numericHost(h string) bool {
+	for _, label := range strings.Split(h, ".") {
+		l := strings.TrimPrefix(label, "0x")
+		if l == "" {
+			if label == "0x" {
+				continue
+			}
+			return false
+		}
+		hex := label != l
+		for _, c := range l {
+			if !(c >= '0' && c <= '9' || hex && (c >= 'a' && c <= 'f')) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func dedupe(in []netip.Addr) []netip.Addr {

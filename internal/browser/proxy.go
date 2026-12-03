@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ratelimit"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
 )
 
@@ -35,13 +36,21 @@ type Proxy struct {
 	conns map[net.Conn]struct{}
 }
 
-// StartProxy listens on 127.0.0.1 on a free port.
-func StartProxy(gate *scope.Gate, onDeny DenyFunc) (*Proxy, error) {
+// StartProxy listens on 127.0.0.1 on a free port. limiter may be nil.
+func StartProxy(gate *scope.Gate, limiter *ratelimit.PerHost, onDeny DenyFunc) (*Proxy, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	dial := gate.DialContext(&net.Dialer{Timeout: 10 * time.Second})
+	gated := gate.DialContext(&net.Dialer{Timeout: 10 * time.Second})
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if host, _, err := net.SplitHostPort(addr); err == nil {
+			if err := limiter.Wait(ctx, host); err != nil {
+				return nil, err
+			}
+		}
+		return gated(ctx, network, addr)
+	}
 	p := &Proxy{
 		gate: gate, onDeny: onDeny, ln: ln, dial: dial, conns: map[net.Conn]struct{}{},
 		tr: &http.Transport{Proxy: nil, DialContext: dial, ResponseHeaderTimeout: 30 * time.Second},

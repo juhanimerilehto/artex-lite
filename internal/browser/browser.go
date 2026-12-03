@@ -28,6 +28,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ratelimit"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
@@ -43,6 +44,7 @@ type Options struct {
 	ProfileDir  string // dedicated user-data-dir
 	Headless    bool   // no window: operator handoff is unavailable
 	InsecureTLS bool   // accept self-signed certificates (lab mode)
+	Limiter     *ratelimit.PerHost
 	Logf        func(format string, args ...any)
 }
 
@@ -120,7 +122,7 @@ func (b *Browser) launch() error {
 	// The proxy also sees Chrome's own background traffic, so its denials go to
 	// the operator log only. The agent is told about blocks of its page's
 	// requests, which handle() sees in the page's network events.
-	p, err := StartProxy(b.gate, func(target, reason string) {
+	p, err := StartProxy(b.gate, b.opt.Limiter, func(target, reason string) {
 		host := target
 		if h, _, err := net.SplitHostPort(target); err == nil {
 			host = h
