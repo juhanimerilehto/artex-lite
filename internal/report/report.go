@@ -59,7 +59,7 @@ func Write(ctx context.Context, w io.Writer, eng *store.Engagement, blobs *recor
 			fmt.Fprintf(w, "| %d | %s | %s |\n", i+1, f.Severity, cell(f.Title))
 		}
 		for i, f := range findings {
-			fmt.Fprintf(w, "\n### %d. %s\n\n**Severity:** %s · **Status:** %s\n\n%s\n", i+1, f.Title, f.Severity, f.Status, f.Description)
+			fmt.Fprintf(w, "\n### %d. %s\n\n**Severity:** %s · **Status:** %s · **Finding ID:** %d\n\n%s\n", i+1, f.Title, f.Severity, f.Status, f.ID, f.Description)
 			for _, g := range evidence.GroupByExchange(f.Evidence) {
 				if err := writeEvidence(ctx, w, eng, blobs, g); err != nil {
 					return err

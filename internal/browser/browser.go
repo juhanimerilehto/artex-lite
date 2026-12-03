@@ -127,10 +127,14 @@ func (b *Browser) launch() error {
 		if h, _, err := net.SplitHostPort(target); err == nil {
 			host = h
 		}
+		key := strings.ToLower(strings.Trim(host, "[]"))
 		b.mu.Lock()
-		b.deniedHosts[strings.ToLower(strings.Trim(host, "[]"))] = true
+		seen := b.deniedHosts[key]
+		b.deniedHosts[key] = true
 		b.mu.Unlock()
-		b.opt.Logf("[browser] BLOCKED %s: %s", target, reason)
+		if !seen { // pages retry blocked hosts constantly; log each host once
+			b.opt.Logf("[browser] BLOCKED %s: %s (further blocks of this host are not logged)", target, reason)
+		}
 	})
 	if err != nil {
 		return err

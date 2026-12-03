@@ -21,6 +21,7 @@ const (
 	defaultMatches  = 20
 	maxMatches      = 60
 	maxSearchOutput = 9000
+	maxSearchFiles  = 30 // exchanges searched by url_contains
 )
 
 // exchangeText is the stored response of an exchange as the quote check sees
@@ -39,21 +40,24 @@ func (r *run) exchangeText(ctx context.Context, id int64) (string, error) {
 
 func (r *run) searchExchangeTool(nodeID int64) tool.CoreTool {
 	type in struct {
-		ExchangeID int64  `json:"exchange_id"`
-		Pattern    string `json:"pattern"`
-		Context    int    `json:"context"`
-		MaxMatches int    `json:"max_matches"`
+		ExchangeID  int64  `json:"exchange_id"`
+		URLContains string `json:"url_contains"`
+		Pattern     string `json:"pattern"`
+		Context     int    `json:"context"`
+		MaxMatches  int    `json:"max_matches"`
 	}
 	t := tool.Build(tool.Spec{
 		Name: "search_exchange",
-		Description: "Search a recorded response (headers and body) with a regular expression and get each match with surrounding text and its offset. " +
+		Description: "Search recorded responses (headers and body) with a regular expression and get each match with surrounding text, its exchange and offset. " +
+			"Give exchange_id for one response, or url_contains to search the newest responses whose URL contains that text (e.g. \".js\" for every JavaScript file fetched so far). " +
 			"Use this to look inside large responses such as JavaScript bundles instead of downloading or slicing them. In results, \\n stands for a line break. Sends nothing to the target.",
 		Schema: obj(map[string]any{
-			"exchange_id": map[string]any{"type": "integer"},
-			"pattern":     str(`RE2 regular expression, e.g. "/(api|rest)/[A-Za-z0-9_/]+" or "(?i)password"`),
-			"context":     map[string]any{"type": "integer", "minimum": 0, "maximum": maxContext, "description": "characters shown on each side (default 120)"},
-			"max_matches": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMatches},
-		}, "exchange_id", "pattern"),
+			"exchange_id":  map[string]any{"type": "integer", "description": "one exchange"},
+			"url_contains": str("search every stored response whose URL contains this (case-insensitive)"),
+			"pattern":      str(`RE2 regular expression, e.g. "/(api|rest)/[A-Za-z0-9_/]+" or "(?i)password"`),
+			"context":      map[string]any{"type": "integer", "minimum": 0, "maximum": maxContext, "description": "characters shown on each side (default 120)"},
+			"max_matches":  map[string]any{"type": "integer", "minimum": 1, "maximum": maxMatches},
+		}, "pattern"),
 		Run: func(ctx context.Context, input json.RawMessage, _ *tool.ToolContext) (tool.Result, error) {
 			v, err := decode[in](input)
 			if err != nil {
@@ -63,9 +67,23 @@ func (r *run) searchExchangeTool(nodeID int64) tool.CoreTool {
 			if err != nil {
 				return tool.Errorf("bad pattern: " + err.Error()), nil
 			}
-			text, err := r.exchangeText(ctx, v.ExchangeID)
-			if err != nil {
-				return tool.Errorf(err.Error()), nil
+			var ids []int64
+			switch {
+			case v.ExchangeID > 0:
+				ids = []int64{v.ExchangeID}
+			case strings.TrimSpace(v.URLContains) != "":
+				refs, err := r.eng.FindExchanges(ctx, strings.TrimSpace(v.URLContains), maxSearchFiles)
+				if err != nil {
+					return tool.Errorf(err.Error()), nil
+				}
+				if len(refs) == 0 {
+					return tool.Errorf(fmt.Sprintf("no stored response has a URL containing %q", v.URLContains)), nil
+				}
+				for _, x := range refs {
+					ids = append(ids, x.ID)
+				}
+			default:
+				return tool.Errorf("give exchange_id or url_contains"), nil
 			}
 			ctxN := v.Context
 			if ctxN <= 0 {
@@ -77,22 +95,48 @@ func (r *run) searchExchangeTool(nodeID int64) tool.CoreTool {
 				limit = defaultMatches
 			}
 			limit = min(limit, maxMatches)
-			all := re.FindAllStringIndex(text, -1)
 			var b strings.Builder
-			fmt.Fprintf(&b, "exchange %d: %d bytes, %d matches", v.ExchangeID, len(text), len(all))
-			if len(all) > limit {
-				fmt.Fprintf(&b, " (showing the first %d)", limit)
-			}
-			b.WriteString("\n")
-			for i, m := range all {
-				if i >= limit || b.Len() > maxSearchOutput {
-					fmt.Fprintf(&b, "[output limit reached after %d matches; narrow the pattern or use read_exchange]\n", i)
-					break
+			shown, total, stopped := 0, 0, false
+			for _, id := range ids {
+				text, err := r.exchangeText(ctx, id)
+				if err != nil {
+					if len(ids) == 1 {
+						return tool.Errorf(err.Error()), nil
+					}
+					continue
 				}
-				start, end := max(0, m[0]-ctxN), min(len(text), m[1]+ctxN)
-				fmt.Fprintf(&b, "\n@%d: %s\n", m[0], oneLineRaw(text[start:end]))
+				all := re.FindAllStringIndex(text, -1)
+				total += len(all)
+				if len(ids) > 1 && len(all) == 0 {
+					continue
+				}
+				x, _ := r.eng.Exchange(ctx, id)
+				fmt.Fprintf(&b, "exchange %d (%s %s): %d bytes, %d matches\n", id, x.Method, x.URL, len(text), len(all))
+				for _, m := range all {
+					if stopped {
+						break
+					}
+					if shown >= limit || b.Len() > maxSearchOutput {
+						stopped = true
+						break
+					}
+					start, end := max(0, m[0]-ctxN), min(len(text), m[1]+ctxN)
+					fmt.Fprintf(&b, "@%d: %s\n", m[0], oneLineRaw(text[start:end]))
+					shown++
+				}
+				b.WriteString("\n")
 			}
-			return tool.Text(b.String()), nil
+			if len(ids) > 1 {
+				fmt.Fprintf(&b, "searched %d responses: %d matches in all", len(ids), total)
+				if total == 0 {
+					b.Reset()
+					fmt.Fprintf(&b, "searched %d responses: no matches", len(ids))
+				}
+			}
+			if stopped {
+				fmt.Fprintf(&b, "\n[showing the first %d matches (output limit); narrow the pattern or use read_exchange]", shown)
+			}
+			return tool.Text(strings.TrimSpace(b.String())), nil
 		},
 	})
 	return r.guard.Wrap(t, nodeID, internal("search_exchange"))

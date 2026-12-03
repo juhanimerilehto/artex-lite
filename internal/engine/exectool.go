@@ -94,7 +94,11 @@ func (r *run) runCommand(ctx context.Context, nodeID int64, argv []string, timeo
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, path, argv[1:]...)
+	args := argv[1:]
+	if runtime.GOOS == "windows" {
+		args = windowsNull(args)
+	}
+	cmd := exec.CommandContext(cctx, path, args...)
 	cmd.Dir = r.WorkDir
 	cmd.Env = execEnv(proxyAddr)
 	cmd.Stdin = nil
@@ -197,4 +201,16 @@ func (c *capped) Write(p []byte) (int, error) {
 		c.buf.Write(p)
 	}
 	return len(p), nil
+}
+
+// windowsNull maps /dev/null to NUL, which Windows tools understand.
+func windowsNull(args []string) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		if a == "/dev/null" {
+			a = "NUL"
+		}
+		out[i] = a
+	}
+	return out
 }

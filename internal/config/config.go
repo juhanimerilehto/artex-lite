@@ -54,7 +54,7 @@ type Config struct {
 const (
 	DefaultTaskTokens        = 300_000
 	DefaultIntentTokens      = 150_000 // one intent cannot eat the whole budget
-	DefaultContextTokens     = 64_000  // old tool outputs are cleared past ~60% of this
+	DefaultContextTokens     = 32_000  // old tool outputs are cleared past ~60% of this
 	DefaultIntentTurns       = 40
 	DefaultRequestsPerSecond = 5 // "quiet": per target host, bursts of 20 allowed
 )

@@ -67,13 +67,17 @@ This file records the decisions the code depends on.
 14. **No duplicate findings.** Workers see the findings already reported, and
     `report_finding` refuses a finding whose evidence uses the same request (method + URL)
     as an existing one unless the worker marks it `distinct`.
-15. **Bounded context.** The model sees at most 6,000 bytes of a response or command
-    output (8,000 of a page) and a pointer to `search_exchange` (RE2 search with offsets)
-    and `read_exchange` (a byte range) for the rest, so large files are read from the store
-    instead of downloaded again. Norma compaction clears old tool outputs once a session
-    passes ~60% of `context_tokens` (default 64,000). `intent_tokens` (default 150,000)
+15. **Bounded context.** Every turn re-sends the session, so context size is the cost. The
+    model sees at most 6,000 bytes of a response or command output (8,000 of a page);
+    `http_request` takes `preview` (0: headers and size only) for files it will only
+    search. `search_exchange` (RE2 with offsets, one exchange or every stored response whose
+    URL contains a string, one per distinct body) and `read_exchange` (a byte range) read
+    the store, so large files are not downloaded again. Norma compaction clears old tool
+    outputs once a session passes ~60% of `context_tokens` minus the summary reserve
+    (default 32,000). `intent_tokens` (default 150,000)
     caps one worker session: the intent ends `exhausted` and the run goes on, so one task
-    cannot spend the whole budget.
+    cannot spend the whole budget. The planner is told not to queue an exhausted task again
+    in the same form.
 16. **Evidence once per exchange.** The report and the UI group a finding's quotes by
     exchange and show one excerpt that contains every quote, each one marked.
 
@@ -89,3 +93,5 @@ This file records the decisions the code depends on.
 6. Fixes from the first live runs (Claude and GLM against Juice Shop): honest stop
    reasons, budget before every call, no duplicate findings, output-path guard, exchange
    search/read, bounded context, per-intent cap, grouped evidence: done.
+7. Context economy from the second GLM run: store-only fetches (`preview: 0`), search across
+   stored responses, 32k context default, no re-queuing of exhausted intents: done.
