@@ -257,7 +257,7 @@ func (r *run) reviewPlan(ctx context.Context, ids []int64) bool {
 			lines = append(lines, fmt.Sprintf("#%d %s", id, payloadField(n.Payload, "title")))
 		}
 	}
-	a := guard.Action{Class: guard.Write, Key: "plan", Summary: "start with this plan:\n  " + strings.Join(lines, "\n  ")}
+	a := guard.Action{Class: guard.Write, Key: "plan", Summary: strings.Join(lines, "\n")}
 	if r.Approver == nil || r.Approver.Approve(ctx, 0, "plan", a) == guard.No {
 		for _, id := range ids {
 			_ = r.eng.DropIntent(ctx, id)

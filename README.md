@@ -10,8 +10,8 @@ inside the binary.
 
 > **Status: early development.** The agent loop runs end to end: planner, one worker,
 > scope-gated HTTP and browser with recorded evidence, verified findings, audit log and
-> report, and installed security tools through a policy-checked `run_command`.
-> Next: the minimal web UI. See [docs/DESIGN.md](docs/DESIGN.md).
+> report, installed security tools through a policy-checked `run_command`, and a local
+> web UI. See [docs/DESIGN.md](docs/DESIGN.md).
 
 **Use it only on systems you own or are explicitly authorized to test.** See [NOTICE.md](NOTICE.md).
 
@@ -36,7 +36,7 @@ artex-lite init -name juice-lab -mode lab
 # edit artex-lite.toml: add targets under [scope] include, set [llm] model
 $env:ANTHROPIC_API_KEY = "..."
 artex-lite scope check localhost:3000
-artex-lite run                 # you approve the first plan; Ctrl+C pauses
+artex-lite run                 # prints a UI link; approve the plan there or in the terminal; Ctrl+C pauses
 artex-lite findings
 artex-lite report -o report.md
 ```
@@ -57,6 +57,12 @@ For a local practice target, OWASP Juice Shop works well:
 | `findings` | Lists verified findings |
 | `report -o FILE` | Writes a Markdown report built only from recorded evidence |
 | `audit` | Prints the tool-call log and verifies its hash chain |
+| `ui` | Opens a read-only UI for a past run |
+
+`run` also starts a local web UI (`-no-ui` turns it off). It shows what is waiting for you
+(plan, approvals, browser handoffs: answer in the UI or the terminal, whichever is first),
+findings with their highlighted evidence, the exploration graph, exchanges and the audit log,
+updating live. It listens on 127.0.0.1 only and needs the token in the printed link.
 | `doctor` | Shows the config, the database and which optional tools were found |
 | `version` | Prints the version |
 
@@ -72,6 +78,7 @@ For a local practice target, OWASP Juice Shop works well:
 | `internal/browser` | Chrome/Edge over CDP: scope-enforcing proxy, evidence from network events |
 | `internal/cmdpolicy` | Which commands may run: built-in deny list, allow list, target arguments |
 | `internal/ratelimit` | Per-host pacing (quiet by default) |
+| `internal/ui` | Local web UI: server-rendered, token + Host + Origin checks, strict CSP |
 | `internal/guard` | Approval policy and the hash-chained audit of every tool call |
 | `internal/engine` | Planner / worker loop on the Norma runtime, tools, prompts |
 | `internal/report` | Markdown report from the store |
