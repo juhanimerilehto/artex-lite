@@ -244,6 +244,28 @@ func TestReadOnlyRefusesAnswers(t *testing.T) {
 	}
 }
 
+func TestFinishMakesReadOnly(t *testing.T) {
+	f := setup(t, true)
+	c := f.login(t)
+	f.broker.Open(Request{Kind: KindApprove, NodeID: 3, Tool: "http_request", Summary: "POST /x", Key: "k"})
+	f.srv.Finish()
+	_, body, _ := get(t, c, f.base+"/")
+	if !strings.Contains(body, "read-only") || strings.Contains(body, "Waiting for you") {
+		t.Fatalf("finished UI still offers answers:\n%s", body)
+	}
+	r, _ := http.NewRequest("POST", f.base+"/requests/1", strings.NewReader("answer=yes&csrf="+f.srv.csrf))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", f.base)
+	resp, err := c.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("POST after Finish: %d, want 403", resp.StatusCode)
+	}
+}
+
 func TestLiveUpdates(t *testing.T) {
 	f := setup(t, true)
 	c := f.login(t)

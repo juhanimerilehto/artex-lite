@@ -200,6 +200,9 @@ func cmdDoctor(ctx context.Context, args []string, out io.Writer) error {
 			where = t.Path
 		}
 		fmt.Fprintf(out, "  %-10s %-28s %s\n", t.Name, t.Purpose, where)
+		if t.Warning != "" {
+			fmt.Fprintf(out, "  %-10s %-28s WARNING: %s\n", "", "", t.Warning)
+		}
 	}
 	browser := doctor.FindBrowser()
 	if browser == "" {

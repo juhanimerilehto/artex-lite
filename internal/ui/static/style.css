@@ -62,3 +62,4 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .graph .finding rect { fill: #fdecea; stroke: var(--bad); stroke-width: 2; }
 @media (prefers-color-scheme: dark) { .graph .finding rect { fill: #3a1d1b; } }
 .graph a:hover rect { stroke-width: 3; }
+.blocked-reason { color: var(--warn); font-weight: 600; }

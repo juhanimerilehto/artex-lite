@@ -354,6 +354,17 @@ WHERE engagement_id = ? AND kind = 'intent' AND state = 'running' AND (heartbeat
 	return res.RowsAffected()
 }
 
+// ReopenPaused returns paused intents (stopped by Ctrl+C or the budget) to
+// 'open' so the next run continues them. It returns how many it reopened.
+func (e *Engagement) ReopenPaused(ctx context.Context) (int64, error) {
+	res, err := e.s.db.ExecContext(ctx, `UPDATE node SET state = 'open', blocked_reason = NULL, updated_at = ?
+WHERE engagement_id = ? AND kind = 'intent' AND state = 'paused'`, e.s.nowMS(), e.ID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // DropIntent marks an open (not yet claimed) intent as deleted.
 func (e *Engagement) DropIntent(ctx context.Context, id int64) error {
 	res, err := e.s.db.ExecContext(ctx, `UPDATE node SET state = 'deleted', updated_at = ?

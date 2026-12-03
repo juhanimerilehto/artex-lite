@@ -28,6 +28,7 @@ type turn struct {
 	tool  string
 	input any
 	text  string
+	stop  string // stop reason for a text turn; default end_turn
 }
 
 // scripted plays planner and worker turns in order, telling the roles apart by
@@ -66,8 +67,14 @@ func (s *scripted) Stream(_ context.Context, req llm.CompletionRequest) iter.Seq
 				yield(llm.StreamEvent{Type: llm.SEMessageStop}, nil)
 			return
 		}
-		_ = yield(llm.StreamEvent{Type: llm.SETextDelta, Text: t.text}, nil) &&
-			yield(llm.StreamEvent{Type: llm.SEMessageDelta, StopReason: "end_turn", Usage: usage}, nil) &&
+		stop := t.stop
+		if stop == "" {
+			stop = "end_turn"
+		}
+		if t.text != "" && !yield(llm.StreamEvent{Type: llm.SETextDelta, Text: t.text}, nil) {
+			return
+		}
+		_ = yield(llm.StreamEvent{Type: llm.SEMessageDelta, StopReason: stop, Usage: usage}, nil) &&
 			yield(llm.StreamEvent{Type: llm.SEMessageStop}, nil)
 	}
 }
@@ -333,5 +340,130 @@ func TestEndToEndWithBrowser(t *testing.T) {
 	}
 	if !scopeDenied {
 		t.Fatal("out-of-scope browser navigation was not denied and audited")
+	}
+}
+
+func TestDeclinedAndEmptyRepliesAreBlocked(t *testing.T) {
+	f := newFixture(t, scope.ModeLab)
+	ctx := context.Background()
+	f.cfg.Approver = &approver{plan: guard.Yes}
+	f.cfg.Provider = &scripted{t: t,
+		planner: []turn{
+			{tool: "add_intent", input: map[string]any{"title": "A", "detail": "x"}},
+			{tool: "add_intent", input: map[string]any{"title": "B", "detail": "y"}},
+			{text: "queued"},
+			{stop: "refusal"}, // the planner declines the next round
+		},
+		worker: []turn{
+			{stop: "refusal"}, // intent A: declined
+			{text: ""},        // intent B: empty reply
+		},
+	}
+	var log strings.Builder
+	f.cfg.Log = &log
+	out, err := Run(ctx, f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Reason != "planner_declined" {
+		t.Fatalf("outcome = %+v", out)
+	}
+	intents, _ := f.eng.Nodes(ctx, "intent")
+	if len(intents) != 2 || intents[0].State != "blocked" || !strings.Contains(intents[0].BlockedReason, "declined") ||
+		intents[1].State != "blocked" || !strings.Contains(intents[1].BlockedReason, "no result") {
+		t.Fatalf("intents = %+v", intents)
+	}
+	var md strings.Builder
+	report.Write(ctx, &md, f.eng, f.blobs)
+	if !strings.Contains(md.String(), "(blocked: model declined (stop reason: refusal))") {
+		t.Errorf("report does not show the declined intent:\n%s", md.String())
+	}
+	for _, want := range []string{"blocked: model declined (stop reason: refusal)", "model returned no result", "the model declined to plan further"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("log lacks %q:\n%s", want, log.String())
+		}
+	}
+}
+
+func TestBudgetStopsInsideATask(t *testing.T) {
+	f := newFixture(t, scope.ModeLab)
+	ctx := context.Background()
+	f.cfg.Approver = &approver{plan: guard.Yes}
+	f.cfg.TaskTokens = 600 // each scripted turn costs 110
+	var worker []turn
+	for i := 0; i < 20; i++ {
+		worker = append(worker, turn{tool: "http_request", input: map[string]any{"method": "GET", "url": f.srv.URL + "/"}})
+	}
+	f.cfg.Provider = &scripted{t: t,
+		planner: []turn{{tool: "add_intent", input: map[string]any{"title": "Long task", "detail": "many requests"}}, {text: "queued"}},
+		worker:  worker,
+	}
+	out, err := Run(ctx, f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Reason != "budget" {
+		t.Fatalf("outcome = %+v", out)
+	}
+	spent, _ := f.eng.TotalTokens(ctx)
+	if spent > 600+110 {
+		t.Fatalf("spent %d tokens on a 600 budget; the check must run before each model call", spent)
+	}
+	intents, _ := f.eng.Nodes(ctx, "intent")
+	if intents[0].State != "paused" {
+		t.Fatalf("intent state = %s, want paused so the next run continues it", intents[0].State)
+	}
+	if f.hits["GET /"] >= 20 {
+		t.Fatal("the task ran to the end despite the budget")
+	}
+
+	// Raising the budget continues the paused intent.
+	f.cfg.TaskTokens = 0
+	f.cfg.Provider = &scripted{t: t, worker: []turn{{text: "finished the long task"}}}
+	if _, err := Run(ctx, f.cfg); err != nil {
+		t.Fatal(err)
+	}
+	intents, _ = f.eng.Nodes(ctx, "intent")
+	if intents[0].State != "done" {
+		t.Fatalf("after a second run the intent is %s, want done", intents[0].State)
+	}
+}
+
+func TestOverlappingFindingNeedsDistinct(t *testing.T) {
+	f := newFixture(t, scope.ModeLab)
+	ctx := context.Background()
+	f.cfg.Approver = &approver{plan: guard.Yes}
+	ev := []any{map[string]any{"exchange_id": 1, "quote": "X-Powered-By: Express"}}
+	f.cfg.Provider = &scripted{t: t,
+		planner: []turn{{tool: "add_intent", input: map[string]any{"title": "A", "detail": "x"}}, {text: "queued"},
+			{tool: "finish", input: map[string]any{"summary": "done"}}, {text: "ok"}},
+		worker: []turn{
+			{tool: "http_request", input: map[string]any{"method": "GET", "url": f.srv.URL + "/"}},
+			{tool: "report_finding", input: map[string]any{"title": "Framework disclosed", "severity": "low", "description": "d", "evidence": ev}},
+			{tool: "report_finding", input: map[string]any{"title": "Express version leak", "severity": "low", "description": "d", "evidence": ev}},
+			{tool: "report_finding", input: map[string]any{"title": "Missing security headers", "severity": "low", "description": "d", "evidence": ev, "distinct": true}},
+			{text: "done"},
+		},
+	}
+	if _, err := Run(ctx, f.cfg); err != nil {
+		t.Fatal(err)
+	}
+	fs, _ := f.eng.Findings(ctx)
+	var titles []string
+	for _, x := range fs {
+		titles = append(titles, x.Title)
+	}
+	if len(fs) != 2 || strings.Contains(strings.Join(titles, "|"), "Express version leak") {
+		t.Fatalf("findings = %q, want the first and the distinct one only", titles)
+	}
+	calls, _ := f.eng.ToolCalls(ctx)
+	var refused bool
+	for _, c := range calls {
+		if c.Tool == "report_finding" && strings.Contains(string(c.Input), "Express version leak") {
+			refused = true
+		}
+	}
+	if !refused {
+		t.Fatal("the overlapping report was not attempted")
 	}
 }

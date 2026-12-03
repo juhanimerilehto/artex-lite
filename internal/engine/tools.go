@@ -233,6 +233,7 @@ func (r *run) recordFactTool(nodeID int64) tool.CoreTool {
 }
 
 type findingInput struct {
+	Distinct    bool   `json:"distinct"`
 	Title       string `json:"title"`
 	Severity    string `json:"severity"`
 	Description string `json:"description"`
@@ -250,6 +251,7 @@ func (r *run) reportFindingTool(nodeID int64) tool.CoreTool {
 			"title":       str("short name of the issue"),
 			"severity":    map[string]any{"type": "string", "enum": []string{"info", "low", "medium", "high", "critical"}},
 			"description": str("what the issue is, how it was shown, impact, and a fix"),
+			"distinct":    map[string]any{"type": "boolean", "description": "set true only when told this overlaps an existing finding and it really is a different issue"},
 			"evidence": map[string]any{
 				"type":     "array",
 				"minItems": 1,
@@ -282,6 +284,12 @@ func (r *run) reportFindingTool(nodeID int64) tool.CoreTool {
 			}
 			if len(failed) > 0 {
 				return tool.Errorf("Finding not accepted. Copy quotes exactly from the recorded response:\n- " + strings.Join(failed, "\n- ")), nil
+			}
+			if !v.Distinct {
+				if overlap := r.overlappingFindings(ctx, evidence); overlap != "" {
+					return tool.Errorf("Not recorded: existing findings already rest on the same requests:\n" + overlap +
+						"\nIf this is the same issue, do not report it again. If it is a different issue, call report_finding again with distinct=true."), nil
+				}
 			}
 			fp := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(v.Title)) + "|" + host))
 			f := store.Finding{NodeID: nodeID, Title: v.Title, Severity: v.Severity, Status: "verified",
@@ -371,4 +379,36 @@ func oneLine(s string) string {
 		s = s[:137] + "..."
 	}
 	return s
+}
+
+// overlappingFindings lists existing findings whose evidence uses the same
+// request (method and URL) as any of evidence.
+func (r *run) overlappingFindings(ctx context.Context, evidence []store.Evidence) string {
+	key := func(id int64) string {
+		x, err := r.eng.Exchange(ctx, id)
+		if err != nil {
+			return ""
+		}
+		return x.Method + " " + x.URL
+	}
+	want := map[string]bool{}
+	for _, ev := range evidence {
+		if k := key(ev.ExchangeID); k != "" {
+			want[k] = true
+		}
+	}
+	existing, err := r.eng.Findings(ctx)
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range existing {
+		for _, ev := range f.Evidence {
+			if k := key(ev.ExchangeID); want[k] {
+				fmt.Fprintf(&b, "- finding %d [%s] %s (uses %s)\n", f.ID, f.Severity, f.Title, k)
+				break
+			}
+		}
+	}
+	return b.String()
 }

@@ -66,6 +66,7 @@
   <ol class="intents">
     {{range .Intents}}
     <li id="intent-{{.ID}}"><span class="state state-{{.State}}">{{.State}}</span> <strong>#{{.ID}}</strong> {{.Title}}
+      {{if .Reason}}<p class="result blocked-reason">{{.Reason}}</p>{{end}}
       {{if .Result}}<p class="result">{{.Result}}</p>{{end}}</li>
     {{end}}
   </ol>

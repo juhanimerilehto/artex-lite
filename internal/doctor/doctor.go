@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Tool is one optional external program.
@@ -14,6 +15,7 @@ type Tool struct {
 	Name    string
 	Purpose string
 	Path    string // "" when not found
+	Warning string // set when the program found is probably not the tool meant
 }
 
 // OptionalTools are the programs Lite has manifests for (step 5 of the plan).
@@ -31,10 +33,29 @@ func FindTools() []Tool {
 	for i, t := range OptionalTools {
 		if p, err := exec.LookPath(t.Name); err == nil {
 			t.Path = p
+			if t.Name == "httpx" && PythonScript(p) {
+				t.Warning = "this is the Python httpx client, not ProjectDiscovery httpx; install ProjectDiscovery's and put it first on PATH, or leave conda inactive"
+			}
 		}
 		out[i] = t
 	}
 	return out
+}
+
+// PythonScript reports whether path is a Python console script: a text file
+// whose first line names python, or a Windows launcher (pip/conda) with an
+// embedded __main__.py.
+func PythonScript(path string) bool {
+	if b, err := os.ReadFile(path); err == nil && len(b) < 4<<20 {
+		first, _, _ := strings.Cut(string(b[:min(len(b), 256)]), "\n")
+		if strings.HasPrefix(first, "#!") && strings.Contains(first, "python") {
+			return true
+		}
+		if strings.Contains(string(b), "__main__.py") {
+			return true
+		}
+	}
+	return false
 }
 
 // FindBrowser returns the path of an installed Chrome or Edge, or "".

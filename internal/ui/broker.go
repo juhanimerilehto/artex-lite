@@ -174,6 +174,16 @@ func (l *LogBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// Load replaces the buffer with lines, such as the saved run log.
+func (l *LogBuffer) Load(lines []string) {
+	l.mu.Lock()
+	l.lines = append([]string(nil), lines...)
+	if len(l.lines) > l.max {
+		l.lines = l.lines[len(l.lines)-l.max:]
+	}
+	l.mu.Unlock()
+}
+
 // Tail returns the last n lines.
 func (l *LogBuffer) Tail(n int) []string {
 	l.mu.Lock()

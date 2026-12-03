@@ -28,6 +28,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -60,14 +61,24 @@ type Options struct {
 
 // Server is the running UI.
 type Server struct {
-	opt    Options
-	tmpl   *template.Template
-	csrf   string
-	ln     net.Listener
-	srv    *http.Server
-	hosts  map[string]bool
-	stopCh chan struct{}
+	opt      Options
+	tmpl     *template.Template
+	csrf     string
+	ln       net.Listener
+	srv      *http.Server
+	hosts    map[string]bool
+	stopCh   chan struct{}
+	finished atomic.Bool
 }
+
+// Finish switches the UI to read-only once the run has ended: nothing is
+// waiting for an answer any more, but the results stay browsable.
+func (s *Server) Finish() {
+	s.finished.Store(true)
+	s.opt.Hub.Notify()
+}
+
+func (s *Server) readOnly() bool { return s.opt.Broker == nil || s.finished.Load() }
 
 // NewToken returns a random URL-safe token.
 func NewToken() string {
@@ -200,7 +211,7 @@ type page struct {
 func (s *Server) render(w http.ResponseWriter, name, nav, title string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	err := s.tmpl.ExecuteTemplate(w, name, page{Title: title, Nav: nav, CSRF: s.csrf, Version: version.Version,
-		ReadOnly: s.opt.Broker == nil, Data: data})
+		ReadOnly: s.readOnly(), Data: data})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -210,6 +221,7 @@ type intentRow struct {
 	ID     int64
 	Title  string
 	State  string
+	Reason string
 	Result string
 }
 
@@ -226,7 +238,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		if n.State == "deleted" {
 			continue
 		}
-		rows = append(rows, intentRow{ID: n.ID, Title: payloadString(n.Payload, "title"), State: n.State, Result: payloadString(n.Payload, "result")})
+		rows = append(rows, intentRow{ID: n.ID, Title: payloadString(n.Payload, "title"), State: n.State,
+			Reason: n.BlockedReason, Result: payloadString(n.Payload, "result")})
 	}
 	findings, _ := eng.Findings(ctx)
 	tokens, _ := eng.TotalTokens(ctx)
@@ -237,7 +250,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	reverse(recent)
 	var pending []Request
-	if s.opt.Broker != nil {
+	if !s.readOnly() {
 		pending = s.opt.Broker.Pending()
 	}
 	var logLines []string
@@ -329,7 +342,7 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
-	if s.opt.Broker == nil {
+	if s.readOnly() {
 		http.Error(w, "read-only", http.StatusForbidden)
 		return
 	}
