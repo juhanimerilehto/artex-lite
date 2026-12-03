@@ -31,8 +31,8 @@
 {{range .Evidence}}
 <article class="evidence">
   <h3><a href="/exchanges/{{.Exchange.ID}}">Exchange {{.Exchange.ID}}</a> · {{.Exchange.Source}} · {{.Exchange.Method}} {{.Exchange.URL}} → {{.Exchange.Status}}</h3>
-  <p>Quote: <code>{{.Quote}}</code></p>
-  <pre>{{mark .Excerpt .Quote}}</pre>
+  <ul class="quotes">{{range .Quotes}}<li><code>{{.}}</code></li>{{end}}</ul>
+  <pre>{{mark .Excerpt .Quotes}}</pre>
 </article>
 {{else}}<p class="empty">No evidence bound.</p>{{end}}
 {{end}}

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/norma/agentcore"
+	"github.com/Autumn-27/norma/compaction"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
@@ -61,6 +62,8 @@ type Config struct {
 
 	Include, Exclude []string // shown to the agents
 	TaskTokens       int      // stop when this many tokens are spent (0: no limit)
+	IntentTokens     int      // cap per worker session; the intent ends as exhausted (0: no cap)
+	ContextTokens    int      // context size at which old tool outputs are cleared (default 64000)
 	IntentTurns      int      // max model turns per worker
 	PlannerTurns     int      // max model turns per planner round (default 8)
 	MaxRounds        int      // max planner rounds (default 30)
@@ -306,7 +309,7 @@ func (r *run) plannerRound(ctx context.Context, goalID int64) (added []int64, su
 	}
 	tools := []tool.CoreTool{r.addIntentTool(goalID, &added), r.finishTool(&summary)}
 	_, stop, err = r.session(ctx, 0, plannerPrompt, tools, r.PlannerTurns,
-		state+"\n\nDecide the next step: add up to 3 intents, or call finish.")
+		state+"\n\nDecide the next step: add up to 3 intents, or call finish.", 0)
 	return added, summary, stop, err
 }
 
@@ -332,7 +335,8 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 		}
 	}()
 
-	tools := []tool.CoreTool{r.httpTool(id), r.recordAssetTool(id), r.recordFactTool(id), r.reportFindingTool(id)}
+	tools := []tool.CoreTool{r.httpTool(id), r.searchExchangeTool(id), r.readExchangeTool(id),
+		r.recordAssetTool(id), r.recordFactTool(id), r.reportFindingTool(id)}
 	if r.Browser != nil {
 		tools = append(tools, r.browserTools(id)...)
 	}
@@ -345,8 +349,13 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 	if known := r.knownFindings(ctx); known != "" {
 		task += "\n\n## Already reported (do not report these again)\n" + known
 	}
-	term, stop, err := r.session(ctx, id, workerPrompt+"\n\n"+scopeText, tools, r.IntentTurns, task)
+	term, stop, err := r.session(ctx, id, workerPrompt+"\n\n"+scopeText, tools, r.IntentTurns, task, r.IntentTokens)
 	stopHB()
+	if errors.Is(err, ErrIntentBudget) {
+		reason := fmt.Sprintf("intent token cap reached (%d)", r.IntentTokens)
+		r.logf("[worker #%d] exhausted: %s", id, reason)
+		return r.eng.Settle(ctx, id, token, "exhausted", reason)
+	}
 	if errors.Is(err, ErrBudget) {
 		r.logf("[worker #%d] paused: token budget reached", id)
 		return errors.Join(r.eng.Settle(context.WithoutCancel(ctx), id, token, "paused", "token budget reached"), ErrBudget)
@@ -382,11 +391,19 @@ func (r *run) workIntent(ctx context.Context, id int64, token string) error {
 
 // session runs one Norma session to its end and records token usage.
 // It returns the stop reason of the last model reply.
-func (r *run) session(ctx context.Context, nodeID int64, system string, tools []tool.CoreTool, maxTurns int, input string) (*harness.Terminal, string, error) {
+func (r *run) session(ctx context.Context, nodeID int64, system string, tools []tool.CoreTool, maxTurns int, input string, tokenCap int) (*harness.Terminal, string, error) {
 	spent, _ := r.eng.TotalTokens(ctx)
-	m := &meter{inner: r.Provider, base: spent, limit: r.TaskTokens}
+	m := &meter{inner: r.Provider, base: spent, limit: r.TaskTokens, cap: tokenCap}
+	window := r.ContextTokens
+	if window <= 0 {
+		window = 64000
+	}
 	sess := agentcore.NewSession(agentcore.Options{
-		Provider:                m,
+		Provider: m,
+		// Old tool outputs are cleared once the context passes ~60% of this
+		// window (the latest five stay), and the history is summarized near
+		// it, so each turn re-sends a bounded context, not the whole run.
+		Compaction:              &compaction.Config{ContextWindow: window, MaxOutputTokens: 8000},
 		SystemPrompt:            []string{system},
 		Tools:                   tools,
 		PermissionMode:          permission.ModeBypass, // the guard decides inside each tool

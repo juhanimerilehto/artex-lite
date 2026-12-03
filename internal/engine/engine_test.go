@@ -467,3 +467,33 @@ func TestOverlappingFindingNeedsDistinct(t *testing.T) {
 		t.Fatal("the overlapping report was not attempted")
 	}
 }
+
+func TestIntentCapEndsOnlyThatIntent(t *testing.T) {
+	f := newFixture(t, scope.ModeLab)
+	ctx := context.Background()
+	f.cfg.Approver = &approver{plan: guard.Yes}
+	f.cfg.IntentTokens = 400 // each scripted turn costs 110
+	var worker []turn
+	for i := 0; i < 20; i++ {
+		worker = append(worker, turn{tool: "http_request", input: map[string]any{"method": "GET", "url": f.srv.URL + "/"}})
+	}
+	f.cfg.Provider = &scripted{t: t,
+		planner: []turn{{tool: "add_intent", input: map[string]any{"title": "Greedy task", "detail": "many requests"}}, {text: "queued"},
+			{tool: "finish", input: map[string]any{"summary": "done"}}},
+		worker: worker,
+	}
+	out, err := Run(ctx, f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Reason == "budget" {
+		t.Fatalf("the intent cap stopped the whole run: %+v", out)
+	}
+	intents, _ := f.eng.Nodes(ctx, "intent")
+	if intents[0].State != "exhausted" || !strings.Contains(intents[0].BlockedReason, "intent token cap") {
+		t.Fatalf("intent = %s %q, want exhausted by the cap", intents[0].State, intents[0].BlockedReason)
+	}
+	if f.hits["GET /"] > 5 {
+		t.Fatalf("%d requests after a 400-token cap", f.hits["GET /"])
+	}
+}

@@ -32,6 +32,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/evidence"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
@@ -276,7 +277,7 @@ func (s *Server) graph(w http.ResponseWriter, r *http.Request) {
 
 type evidenceView struct {
 	Exchange *store.Exchange
-	Quote    string
+	Quotes   []string
 	Excerpt  string
 }
 
@@ -293,13 +294,13 @@ func (s *Server) finding(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var ev []evidenceView
-		for _, e := range f.Evidence {
-			x, err := eng.Exchange(ctx, e.ExchangeID)
+		for _, g := range evidence.GroupByExchange(f.Evidence) {
+			x, err := eng.Exchange(ctx, g.ExchangeID)
 			if err != nil {
 				continue
 			}
 			body, _ := s.opt.Blobs.Get(x.RespBodySHA)
-			ev = append(ev, evidenceView{Exchange: x, Quote: e.Quote, Excerpt: excerpt(recorder.ResponseText(x, body), e.Quote, 2400)})
+			ev = append(ev, evidenceView{Exchange: x, Quotes: g.Quotes, Excerpt: evidence.Excerpt(recorder.ResponseText(x, body), g.Quotes, 2400)})
 		}
 		s.render(w, "finding.html", "findings", f.Title, map[string]any{"Finding": f, "Evidence": ev})
 		return
@@ -409,27 +410,6 @@ func showBody(b []byte) shownBody {
 	return shownBody{Text: string(b)}
 }
 
-// excerpt returns up to n bytes of text around quote.
-func excerpt(text, quote string, n int) string {
-	if len(text) <= n {
-		return text
-	}
-	i := strings.Index(text, quote)
-	if i < 0 {
-		return text[:n] + "\n…"
-	}
-	start := max(0, i-n/2)
-	end := min(len(text), start+n)
-	out := text[start:end]
-	if start > 0 {
-		out = "…\n" + out
-	}
-	if end < len(text) {
-		out += "\n…"
-	}
-	return out
-}
-
 func reverse[T any](s []T) {
 	for i, j := 0, len(s)-1; i < j; i, j = i+1, j-1 {
 		s[i], s[j] = s[j], s[i]
@@ -448,14 +428,5 @@ var funcs = template.FuncMap{
 	},
 	"split": func(s string) []string { return strings.Split(s, "\n") },
 	"trim":  strings.TrimSpace,
-	"mark": func(text, quote string) template.HTML {
-		// Escape everything, then wrap the quote. Both parts are escaped, so
-		// target content cannot inject markup.
-		esc := template.HTMLEscapeString
-		if quote == "" || !strings.Contains(text, quote) {
-			return template.HTML(esc(text)) //nolint:gosec // escaped above
-		}
-		parts := strings.SplitN(text, quote, 2)
-		return template.HTML(esc(parts[0]) + "<mark>" + esc(quote) + "</mark>" + esc(parts[1])) //nolint:gosec // escaped
-	},
+	"mark":  evidence.Mark, // escapes everything, then marks each quote
 }

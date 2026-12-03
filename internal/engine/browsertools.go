@@ -20,7 +20,7 @@ type Operator interface {
 }
 
 // maxPageToModel bounds the page summary the model sees per action.
-const maxPageToModel = 14000
+const maxPageToModel = 8000
 
 func (r *run) browserTools(nodeID int64) []tool.CoreTool {
 	b := r.Browser

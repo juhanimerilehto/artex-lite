@@ -71,6 +71,19 @@ func TestPolicy(t *testing.T) {
 		{[]string{"curl", "outside.example.com"}, false, "lab mode"},
 		{[]string{"nmap", "-p", "22", "192.168.56.10,10.0.0.9"}, false, "outside every included range"},
 		{[]string{"curl", "http://2130706433/"}, false, "non-standard"},
+
+		// files stay in the workspace
+		{[]string{"curl", "-s", "http://juice.lab/main.js", "-o", "main.js"}, true, ""},
+		{[]string{"curl", "-s", "http://juice.lab/main.js", "-o", "/tmp/main.js"}, false, "absolute paths"},
+		{[]string{"curl", "-s", "http://juice.lab/", "--output=/etc/cron.d/x"}, false, "absolute paths"},
+		{[]string{"curl", "-s", "http://juice.lab/", "-D", "C:\\Windows\\x.txt"}, false, "drive paths"},
+		{[]string{"wget", "-O", "~/x", "http://juice.lab/"}, false, "absolute paths"},
+		{[]string{"nmap", "-oN", "../../scan.txt", "192.168.56.10"}, false, `".."`},
+		{[]string{"nuclei", "-u", "http://juice.lab", "-o", "\\\\server\\share\\x"}, false, "absolute paths"},
+		{[]string{"curl", "-s", "-o", "-", "http://juice.lab/"}, true, ""},
+		{[]string{"cat", "../../.ssh/id_rsa"}, false, `".."`},
+		{[]string{"ffuf", "-u", "http://juice.lab/FUZZ", "-w", "/usr/share/wordlists/common.txt"}, true, ""},
+		{[]string{"curl", "http://juice.lab/ftp/../package.json"}, true, ""}, // a URL path, not a file
 	}
 	for _, c := range cases {
 		v := p.Check(ctx, c.argv)

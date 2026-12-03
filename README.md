@@ -69,6 +69,10 @@ Every run appends to `.artex-lite/run.log` in the workspace; `ui` shows it too.
 
 The token budget (`budget.task_tokens`) is checked before every model call. When it is
 reached, the current intent is paused; raise the budget and `run` again to continue.
+`budget.intent_tokens` (default 150,000) caps a single task: it ends as exhausted and the
+run moves on. Long responses reach the model in part only; it searches or reads the rest
+of a stored exchange instead of fetching it again (`budget.context_tokens` sets when old
+tool output is dropped from the prompt). Commands write files only inside the workspace.
 If the model declines a task or returns nothing, the intent is marked blocked with the
 model's stop reason, so you can see which work did not happen and why.
 | `doctor` | Shows the config, the database and which optional tools were found |
@@ -90,6 +94,7 @@ model's stop reason, so you can see which work did not happen and why.
 | `internal/guard` | Approval policy and the hash-chained audit of every tool call |
 | `internal/engine` | Planner / worker loop on the Norma runtime, tools, prompts |
 | `internal/report` | Markdown report from the store |
+| `internal/evidence` | Quotes grouped per exchange, multi-quote excerpts and marking |
 | `internal/doctor` | Detection of optional tools and browsers |
 
 ## License

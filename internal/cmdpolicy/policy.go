@@ -13,6 +13,10 @@
 //     name that resolves) must pass the scope gate. Flags that read targets
 //     from a file or pick random targets are refused, because their targets
 //     cannot be checked.
+//  4. Files stay in the workspace: the value of an output flag (-o, -oN,
+//     --output, -O, -D, -c, ...) must be a relative path, and no argument may
+//     climb out with "..". Commands run in the workspace's work directory, so
+//     relative paths land there. Reading absolute paths (a wordlist) is allowed.
 package cmdpolicy
 
 import (
@@ -65,6 +69,13 @@ var builtinAllow = set(
 // randomly chosen targets. Case matters: curl -L (follow redirects) is fine,
 // nuclei/httpx -l (target list) is not.
 var uncheckableFlags = set("-iL", "-iR", "--input-file", "-l", "-list", "--list", "-targets", "--targets-file", "-tl")
+
+// outputFlags take a file to write as their value, across the allowed tools
+// (curl, wget, nmap, httpx, nuclei, ffuf, katana, naabu, gobuster, ...).
+var outputFlags = set("-o", "-oN", "-oX", "-oG", "-oA", "-oS", "-oJ", "--output", "-output", "--output-dir",
+	"-output-dir", "-O", "--output-document", "-D", "--dump-header", "-c", "--cookie-jar", "--trace",
+	"--trace-ascii", "--stderr", "--libcurl", "-a", "--append-output", "-json-export", "-markdown-export",
+	"-sarif-export", "-store-response-dir", "-srd", "-sr", "-od", "--log-file", "-log", "--save")
 
 // Policy holds the allow list for one run.
 type Policy struct {
@@ -130,13 +141,29 @@ func (p *Policy) Check(ctx context.Context, argv []string) Verdict {
 		v.Reason = fmt.Sprintf("%s is not on the allow list; the operator can add it under [exec] allow in artex-lite.toml", prog)
 		return v
 	}
-	for i, arg := range argv[1:] {
-		flag := arg
-		if i := strings.IndexByte(flag, '='); i > 0 {
-			flag = flag[:i]
+	args := argv[1:]
+	for i, arg := range args {
+		flag, value, hasValue := arg, "", false
+		if j := strings.IndexByte(flag, '='); j > 0 && strings.HasPrefix(arg, "-") {
+			flag, value, hasValue = arg[:j], arg[j+1:], true
 		}
 		if uncheckableFlags[flag] {
 			v.Reason = fmt.Sprintf("flag %s reads or picks targets that cannot be checked against the scope; pass targets as arguments", arg)
+			return v
+		}
+		if outputFlags[flag] {
+			if !hasValue && i+1 < len(args) {
+				value = args[i+1]
+			}
+			if value != "" && !strings.HasPrefix(value, "-") {
+				if reason := outsideWorkDir(value); reason != "" {
+					v.Reason = fmt.Sprintf("output %s %q: %s", flag, value, reason)
+					return v
+				}
+			}
+		}
+		if climbsOut(arg) && !strings.Contains(arg, "://") {
+			v.Reason = fmt.Sprintf("argument %d (%q) uses \"..\"; files must stay inside the workspace", i+1, arg)
 			return v
 		}
 		for _, tok := range tokens(arg) {
@@ -213,6 +240,32 @@ func (p *Policy) checkToken(ctx context.Context, tok string) (target, reason str
 		return "", "", true // not a reachable host name (a file name, a keyword)
 	}
 	return d.Target, d.Reason, false
+}
+
+// outsideWorkDir explains why an output path would land outside the work
+// directory, or returns "".
+func outsideWorkDir(p string) string {
+	switch {
+	case p == "-" || p == "/dev/null" || strings.EqualFold(p, "nul"):
+		return "" // stdout or discard
+	case strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) || strings.HasPrefix(p, "~"):
+		return "absolute paths are not allowed; write a relative path (commands run in the workspace's work directory)"
+	case len(p) >= 2 && p[1] == ':':
+		return "drive paths are not allowed; write a relative path (commands run in the workspace's work directory)"
+	case climbsOut(p):
+		return `".." is not allowed; files must stay inside the workspace`
+	}
+	return ""
+}
+
+// climbsOut reports a ".." path segment.
+func climbsOut(p string) bool {
+	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 func decide(d scope.Decision) (string, string, bool) { return d.Target, d.Reason, d.Allowed }
