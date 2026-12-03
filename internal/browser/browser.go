@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -63,10 +64,11 @@ type Browser struct {
 	events  chan any
 	pending sync.WaitGroup
 
-	mu       sync.Mutex
-	inflight map[network.RequestID]*inflight
-	recorded []ExchangeRef
-	blocked  []string
+	mu          sync.Mutex
+	inflight    map[network.RequestID]*inflight
+	deniedHosts map[string]bool // hosts the proxy refused, from any source
+	recorded    []ExchangeRef
+	blocked     []string
 }
 
 type inflight struct {
@@ -93,7 +95,8 @@ func New(eng *store.Engagement, gate *scope.Gate, blobs *recorder.Blobs, opt Opt
 	if opt.Logf == nil {
 		opt.Logf = func(string, ...any) {}
 	}
-	return &Browser{eng: eng, gate: gate, blobs: blobs, opt: opt, inflight: map[network.RequestID]*inflight{}}
+	return &Browser{eng: eng, gate: gate, blobs: blobs, opt: opt,
+		inflight: map[network.RequestID]*inflight{}, deniedHosts: map[string]bool{}}
 }
 
 // Headless reports whether the browser has no window.
@@ -114,9 +117,16 @@ func (b *Browser) launch() error {
 	if err := os.MkdirAll(b.opt.ProfileDir, 0o700); err != nil {
 		return err
 	}
+	// The proxy also sees Chrome's own background traffic, so its denials go to
+	// the operator log only. The agent is told about blocks of its page's
+	// requests, which handle() sees in the page's network events.
 	p, err := StartProxy(b.gate, func(target, reason string) {
+		host := target
+		if h, _, err := net.SplitHostPort(target); err == nil {
+			host = h
+		}
 		b.mu.Lock()
-		b.blocked = append(b.blocked, target+" ("+reason+")")
+		b.deniedHosts[strings.ToLower(strings.Trim(host, "[]"))] = true
 		b.mu.Unlock()
 		b.opt.Logf("[browser] BLOCKED %s: %s", target, reason)
 	})
@@ -225,6 +235,9 @@ func (b *Browser) handle(ev any) {
 		if f := b.inflight[e.RequestID]; f != nil {
 			f.status, f.respHdr = int(e.Response.Status), toHeader(e.Response.Headers)
 			f.keep = f.keep || keptTypes[e.Type]
+			if f.respHdr.Get(blockedHeader) != "" {
+				b.blocked = append(b.blocked, f.url)
+			}
 		}
 		b.mu.Unlock()
 	case *network.EventLoadingFinished:
@@ -244,7 +257,15 @@ func (b *Browser) handle(ev any) {
 		}
 		b.record(f, body)
 	case *network.EventLoadingFailed:
+		// A blocked request may surface as a failed tunnel (HTTPS) or, for
+		// images and other no-cors loads, as ERR_BLOCKED_BY_ORB because Chrome
+		// discards the proxy's 403. Match it to the hosts the proxy denied.
 		b.mu.Lock()
+		if f := b.inflight[e.RequestID]; f != nil {
+			if u, err := url.Parse(f.url); err == nil && b.deniedHosts[strings.ToLower(u.Hostname())] {
+				b.blocked = append(b.blocked, f.url)
+			}
+		}
 		delete(b.inflight, e.RequestID)
 		b.mu.Unlock()
 	}

@@ -157,7 +157,7 @@ func (r *run) browserResult(ctx context.Context, nodeID int64, what string, out 
 		}
 	}
 	if len(out.Blocked) > 0 {
-		fmt.Fprintf(&b, "blocked by the scope gate (not fetched): %s\n", strings.Join(out.Blocked, "; "))
+		fmt.Fprintf(&b, "the page asked for these out-of-scope URLs; the scope gate blocked them: %s\n", strings.Join(out.Blocked, "; "))
 	}
 	r.logf("[worker #%d] browser %s -> %s (%d exchanges, %d blocked)", nodeID, what, out.URL, len(out.Exchanges), len(out.Blocked))
 	if page, perr := r.Browser.Page(ctx); perr == nil {

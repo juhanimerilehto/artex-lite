@@ -91,8 +91,8 @@ func TestBrowserWithRealChrome(t *testing.T) {
 	if outsideHits.Load() != 0 {
 		t.Fatal("the out-of-scope image was fetched")
 	}
-	if len(out.Blocked) == 0 || !strings.Contains(out.Blocked[0], "127.0.0.2") {
-		t.Errorf("blocked = %v, want the out-of-scope image", out.Blocked)
+	if len(out.Blocked) != 1 || !strings.Contains(out.Blocked[0], "127.0.0.2") {
+		t.Errorf("blocked = %v, want only the page's out-of-scope image (no browser background noise)", out.Blocked)
 	}
 	for id, quote := range map[int64]string{doc: "X-Powered-By: TestShop", api: `{"items":3}`} {
 		if ok, err := recorder.VerifyQuote(ctx, eng, blobs, id, quote); !ok || err != nil {
