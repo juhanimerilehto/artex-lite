@@ -40,7 +40,6 @@ This file records the decisions the code depends on.
 
 1. Skeleton and supply-chain baseline: done.
 2. SQLite store and scope gate: done.
-3. Headless engine and CLI `run` with Norma and the HTTP tool through the recorder: done.
-   The CDP browser tool is the remaining part of this step.
+3. Headless engine and CLI `run` with Norma, the HTTP tool and the CDP browser tool: done.
 4. Guard hardening: approval policy, budgets on by default, hash-chained audit.
 5. Optional tool manifests (nmap, httpx, nuclei, ffuf) and the minimal web UI.

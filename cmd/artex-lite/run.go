@@ -13,7 +13,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/browser"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/config"
+	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/doctor"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/engine"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
 	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
@@ -64,6 +66,8 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	cfgPath := fs.String("config", config.FileName, "config file")
 	maxRounds := fs.Int("max-rounds", 30, "max planner rounds")
+	noBrowser := fs.Bool("no-browser", false, "do not offer the browser tools")
+	headless := fs.Bool("headless", false, "run the browser without a window (no operator handoff)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -89,15 +93,29 @@ func cmdRun(ctx context.Context, args []string, out io.Writer) error {
 	defer stop()
 
 	lab := gate.Mode() == scope.ModeLab
+	var br *browser.Browser
+	if !*noBrowser {
+		if exe := doctor.FindBrowser(); exe != "" {
+			br = browser.New(ws.eng, gate, ws.blobs, browser.Options{
+				ExecPath: exe, ProfileDir: filepath.Join(cfg.DataDir(), "browser-profile"),
+				Headless: *headless, InsecureTLS: lab,
+				Logf: func(f string, a ...any) { fmt.Fprintf(out, f+"\n", a...) },
+			})
+			defer br.Close()
+		} else {
+			fmt.Fprintln(out, "no Chrome or Edge found: browser tools are off")
+		}
+	}
+	approver := newTerminalApprover(os.Stdin, out)
 	fmt.Fprintf(out, "engagement %q, mode %s, scope: %s\n", cfg.Engagement.Name, gate.Mode(), strings.Join(cfg.Scope.Include, ", "))
 	fmt.Fprintln(out, "Ctrl+C pauses the run; run again to continue.")
 	res, err := engine.Run(ctx, engine.Config{
 		Engagement: ws.eng, Gate: gate, Blobs: ws.blobs,
 		Recorder: recorder.New(ws.eng, gate, ws.blobs, recorder.Options{InsecureTLS: lab}),
 		Provider: provider, Model: cfg.LLM.Model,
-		Approver: newTerminalApprover(os.Stdin, out),
-		Log:      out,
-		Include:  cfg.Scope.Include, Exclude: cfg.Scope.Exclude,
+		Approver: approver, Operator: approver, Browser: br,
+		Log:     out,
+		Include: cfg.Scope.Include, Exclude: cfg.Scope.Exclude,
 		TaskTokens: cfg.Budget.TaskTokens, IntentTurns: cfg.Budget.IntentTurns, MaxRounds: *maxRounds,
 	})
 	if err != nil {
@@ -228,4 +246,13 @@ func (t *terminalApprover) Approve(_ context.Context, nodeID int64, tool string,
 	default:
 		return guard.No
 	}
+}
+
+// Handoff asks the operator to act in the browser window.
+func (t *terminalApprover) Handoff(_ context.Context, nodeID int64, message string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	fmt.Fprintf(t.out, "\n[handoff] worker #%d asks you to: %s\nDo it in the browser window, then press Enter (or type skip): ", nodeID, message)
+	line, err := t.in.ReadString('\n')
+	return err == nil && strings.ToLower(strings.TrimSpace(line)) != "skip"
 }

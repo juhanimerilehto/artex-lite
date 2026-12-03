@@ -25,7 +25,7 @@ Use it only on systems you own or are explicitly authorized to test.
 Usage:
   artex-lite init  [-dir DIR] [-name NAME] [-mode lab|engagement]
   artex-lite scope check [-config FILE] TARGET...
-  artex-lite run      [-config FILE] [-max-rounds N]
+  artex-lite run      [-config FILE] [-max-rounds N] [-no-browser] [-headless]
   artex-lite findings [-config FILE]
   artex-lite report   [-config FILE] [-o FILE]
   artex-lite audit    [-config FILE]
