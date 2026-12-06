@@ -1,4 +1,5 @@
 # Generates docs/assets/overview-{light,dark}.svg for the README.
+# Regenerate with: python3 docs/assets/gen_overview.py
 THEMES = {
     "light": dict(bg="#f6f8fa", card="#ffffff", ink="#1f2328", muted="#59636e", line="#8c959f",
                   border="#d1d9e0", accent="#0969da", accent_fill="#ddf4ff", red="#cf222e", red_fill="#ffebe9"),
@@ -90,6 +91,8 @@ def svg(t):
     a('</g></svg>')
     return "\n".join(o)
 
-for name, t in THEMES.items():
-    open(__import__("os").path.join(__import__("os").path.dirname(__file__), f"overview-{name}.svg"), "w").write(svg(t))
+import os
 
+for name, t in THEMES.items():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f"overview-{name}.svg"), "w") as f:
+        f.write(svg(t))

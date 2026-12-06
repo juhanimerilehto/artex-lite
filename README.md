@@ -1,5 +1,12 @@
 # ARTEX Lite
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.svg">
+    <img alt="ARTEX Lite overview: the planner, worker, guard and tools reach targets only through the scope gate; everything else is refused, and every step is stored in one SQLite file. 1 binary, 7.3k lines of Go, 20 Juice Shop issues verified across 9 live runs, 87–89% of tokens on tasks that finish." src="docs/assets/overview-light.svg" width="100%">
+  </picture>
+</p>
+
 A single-binary agentic security-testing tool, rebuilt from [ARTEX](https://github.com/baarai/artex).
 A planner proposes focused tasks (intents), a worker carries each one out with gated tools,
 and a finding is kept only when recorded traffic proves it.
@@ -11,8 +18,9 @@ enforced inside the binary, not by convention.
 > **Use it only on systems you own or are explicitly authorized to test.** The tool refuses
 > to run without a scope and denies everything outside it. See [NOTICE.md](NOTICE.md).
 
-**Status:** v0.1.0, beta. Tested end to end against OWASP Juice Shop with Claude and
-GLM-5.4; see [docs/REPORT.md](docs/REPORT.md) for the evaluation.
+**Status:** v0.1.0, beta. Tested end to end against OWASP Juice Shop in nine live runs with
+Claude, GLM-5.4 and GLM-5.3-flashx, including a simulated engagement; see
+[docs/REPORT.md](docs/REPORT.md) for the evaluation.
 
 ## How it works
 
