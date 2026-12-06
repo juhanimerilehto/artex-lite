@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
 )
 
 // serverOn starts a test server on a specific loopback address, so tests can

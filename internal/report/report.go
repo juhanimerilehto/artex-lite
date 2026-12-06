@@ -12,9 +12,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/evidence"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/evidence"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
 )
 
 // maxExcerpt bounds the response excerpt printed per piece of evidence.

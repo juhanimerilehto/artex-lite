@@ -9,13 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/browser"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/doctor"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/report"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/browser"
+	"github.com/juhanimerilehto/artex-lite/internal/doctor"
+	"github.com/juhanimerilehto/artex-lite/internal/guard"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/report"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
 )
 
 // allowAll approves everything; lab mode only.

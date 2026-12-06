@@ -12,11 +12,11 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/config"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/doctor"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/version"
+	"github.com/juhanimerilehto/artex-lite/internal/config"
+	"github.com/juhanimerilehto/artex-lite/internal/doctor"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/version"
 )
 
 const usage = `artex-lite: agentic security testing in one binary.

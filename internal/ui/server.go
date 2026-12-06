@@ -32,11 +32,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/evidence"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/version"
+	"github.com/juhanimerilehto/artex-lite/internal/evidence"
+	"github.com/juhanimerilehto/artex-lite/internal/guard"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/version"
 )
 
 //go:embed templates/*.html

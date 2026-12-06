@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
 )
 
 // Layout of the exploration graph as a three-column SVG:

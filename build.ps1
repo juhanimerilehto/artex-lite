@@ -19,7 +19,7 @@ New-Item -ItemType Directory -Force -Path dist | Out-Null
 $out = "dist/artex-lite$ext"
 
 go build -trimpath -buildvcs=false `
-    -ldflags "-s -w -buildid= -X github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/version.Version=$version" `
+    -ldflags "-s -w -buildid= -X github.com/juhanimerilehto/artex-lite/internal/version.Version=$version" `
     -o $out ./cmd/artex-lite
 
 $size = (Get-Item $out).Length / 1MB

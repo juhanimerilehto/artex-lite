@@ -1,5 +1,5 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-PKG     := github.com/juhanimerilehto/agentic-cyber-framework-lite
+PKG     := github.com/juhanimerilehto/artex-lite
 LDFLAGS := -s -w -buildid= -X $(PKG)/internal/version.Version=$(VERSION)
 GOENV   := CGO_ENABLED=0 GOFLAGS=-mod=readonly
 

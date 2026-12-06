@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
 )
 
 type resolver map[string]string

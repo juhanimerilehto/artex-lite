@@ -15,10 +15,10 @@ import (
 
 	"github.com/Autumn-27/norma/tool"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/version"
+	"github.com/juhanimerilehto/artex-lite/internal/guard"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/version"
 )
 
 // maxBodyToModel bounds how much of a response body the model sees. The full

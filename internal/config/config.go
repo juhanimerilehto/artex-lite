@@ -12,7 +12,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
 )
 
 // FileName is the config file name in a workspace directory.

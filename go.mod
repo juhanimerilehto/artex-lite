@@ -1,4 +1,4 @@
-module github.com/juhanimerilehto/agentic-cyber-framework-lite
+module github.com/juhanimerilehto/artex-lite
 
 go 1.26.3
 

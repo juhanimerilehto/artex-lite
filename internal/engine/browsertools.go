@@ -9,8 +9,8 @@ import (
 
 	"github.com/Autumn-27/norma/tool"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/browser"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
+	"github.com/juhanimerilehto/artex-lite/internal/browser"
+	"github.com/juhanimerilehto/artex-lite/internal/guard"
 )
 
 // Operator is asked to act in the browser window, for example to sign in.

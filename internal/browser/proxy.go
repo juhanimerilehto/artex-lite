@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ratelimit"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/ratelimit"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
 )
 
 // DenyFunc is told about each blocked connection.

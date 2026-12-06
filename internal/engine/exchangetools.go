@@ -9,7 +9,7 @@ import (
 
 	"github.com/Autumn-27/norma/tool"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
 )
 
 // Limits for looking inside recorded exchanges, so a large response (a 1 MB

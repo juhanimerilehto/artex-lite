@@ -28,8 +28,8 @@ import (
 	"github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/tool"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
 )
 
 // Class is how much a tool call can affect a target.

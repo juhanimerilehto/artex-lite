@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Autumn-27/norma/tool"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
 )
 
 func TestBulkyAsset(t *testing.T) {

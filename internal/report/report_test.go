@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
 )
 
 func TestReportGroupsEvidenceAndShowsTokenUse(t *testing.T) {

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/guard"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
 )
 
 const xss = `<script>alert(1)</script><img src=x onerror=alert(2)>`

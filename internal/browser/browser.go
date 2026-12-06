@@ -28,10 +28,10 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ratelimit"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/recorder"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/ratelimit"
+	"github.com/juhanimerilehto/artex-lite/internal/recorder"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
 )
 
 // blockedHeader marks the proxy's own 403 pages so they are never recorded

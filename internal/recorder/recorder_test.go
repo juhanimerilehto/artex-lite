@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/scope"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/store"
+	"github.com/juhanimerilehto/artex-lite/internal/scope"
+	"github.com/juhanimerilehto/artex-lite/internal/store"
 )
 
 func setup(t *testing.T, include ...string) (*Recorder, *store.Engagement, *Blobs) {

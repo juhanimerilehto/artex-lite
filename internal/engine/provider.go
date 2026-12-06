@@ -7,7 +7,7 @@ import (
 
 	"github.com/Autumn-27/norma/llm"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/config"
+	"github.com/juhanimerilehto/artex-lite/internal/config"
 )
 
 // NewProvider builds the LLM provider from the [llm] section. The model

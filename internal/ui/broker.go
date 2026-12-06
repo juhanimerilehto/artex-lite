@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
+	"github.com/juhanimerilehto/artex-lite/internal/guard"
 )
 
 // Kind is what a pending request asks of the operator.

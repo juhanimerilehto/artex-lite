@@ -53,7 +53,7 @@ The design decisions and their invariants are in [docs/DESIGN.md](docs/DESIGN.md
 ## Install
 
 Download the binary for your platform from the
-[releases page](https://github.com/juhanimerilehto/agentic-cyber-framework-lite/releases)
+[releases page](https://github.com/juhanimerilehto/artex-lite/releases)
 and check it against `SHA256SUMS.txt`:
 
 ```powershell
@@ -67,9 +67,20 @@ Select-String artex-lite-windows-amd64.exe .\SHA256SUMS.txt
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-Each release also ships an SPDX SBOM (`artex-lite.sbom.spdx.json`).
+Each release also ships an SPDX SBOM (`artex-lite.sbom.spdx.json`) and a signed build-provenance
+attestation, which ties each binary to the workflow run that built it:
+
+```sh
+gh attestation verify artex-lite-windows-amd64.exe -R juhanimerilehto/artex-lite
+```
 
 ### Build from source
+
+```sh
+go install github.com/juhanimerilehto/artex-lite/cmd/artex-lite@latest
+```
+
+Or from a clone:
 
 Requires Go 1.26 (the `toolchain` line in `go.mod` fetches it automatically).
 

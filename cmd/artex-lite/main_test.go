@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/guard"
-	"github.com/juhanimerilehto/agentic-cyber-framework-lite/internal/ui"
+	"github.com/juhanimerilehto/artex-lite/internal/guard"
+	"github.com/juhanimerilehto/artex-lite/internal/ui"
 )
 
 func runCLI(t *testing.T, args ...string) (int, string) {
