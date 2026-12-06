@@ -78,7 +78,11 @@ The evaluation behind the later ones is in [REPORT.md](REPORT.md).
     outputs once a session passes ~60% of `context_tokens` minus the summary reserve
     (default 32,000). `intent_tokens` (default 150,000) caps one worker session: the intent
     ends `exhausted` and the run goes on, so one task cannot spend the whole budget. The
-    planner is told not to queue an exhausted task again in the same form.
+    planner is told not to queue an exhausted task again in the same form, and sizes intents to
+    about 8–12 model calls. At about three calls of budget left, and again at the last one, the
+    worker gets a host message (tool `Result.Extra`, apart from target content) to record what
+    it learned and finish. Scripts, stylesheets and source maps over 32 KB are stored without a
+    preview unless the worker asks for one.
 16. **Workers know what was fetched.** Each worker's task lists the latest recorded
     request per method and URL (up to 40, with exchange id, status and size), so it searches
     a stored spec, bundle or login response instead of requesting it again.
@@ -99,6 +103,7 @@ latest version); an older one is upgraded on open by the numbered steps in
 
 ## History
 
-Built in ten steps, each one a squashed commit on `main` (#1–#10). Steps 6–10 came from
+Built in ten steps, each one a squashed commit on `main` (#1–#10), then the release prep (#11)
+and the flow fixes from the sandbox runs (#12). Steps 6–10 came from
 live runs against OWASP Juice Shop; see [REPORT.md](REPORT.md) and
 [CHANGELOG.md](../CHANGELOG.md).
