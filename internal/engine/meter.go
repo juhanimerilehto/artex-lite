@@ -1,8 +1,12 @@
 package engine
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"context"
 	"errors"
+	"github.com/Autumn-27/norma/tool"
 	"io"
 	"iter"
 	"net"
@@ -34,6 +38,8 @@ type meter struct {
 	cacheSeparate bool
 	onCall        func(llm.Usage) // persists each call's usage
 	onRetry       func(attempt int, err error)
+	calls         int // model calls that reported usage
+	warned        int // budget notices given: 0, 1 (wrap up), 2 (last call)
 
 	mu       sync.Mutex
 	used     int
@@ -59,6 +65,9 @@ func (m *meter) record(u llm.Usage, stop string) {
 	}
 	m.mu.Lock()
 	m.used += u.InputTokens + u.OutputTokens
+	if u.InputTokens+u.OutputTokens > 0 {
+		m.calls++
+	}
 	m.lastStop = stop
 	m.mu.Unlock()
 	if m.onCall != nil && u.InputTokens+u.OutputTokens > 0 {
@@ -190,4 +199,45 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// capNote returns a notice for the worker when its task budget is nearly
+// spent, once at about three calls left and once at the last one, so it
+// records what it learned and finishes instead of being cut off mid-way.
+func (m *meter) capNote() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cap <= 0 || m.calls == 0 {
+		return ""
+	}
+	perCall := m.used / m.calls
+	left := m.cap - m.used
+	switch {
+	case m.warned < 2 && left <= perCall*3/2:
+		m.warned = 2
+		return fmt.Sprintf("Task budget: about %d tokens left, enough for one more model call. "+
+			"Finish now: record what you learned with record_fact, report any finding whose evidence you already have, then end with a short summary.", max(0, left))
+	case m.warned < 1 && left <= perCall*3:
+		m.warned = 1
+		return fmt.Sprintf("Task budget: about %d tokens left (roughly %d model calls). "+
+			"Start wrapping up: record what you learned with record_fact and report verified findings; do not start a new line of investigation.", left, max(1, left/max(1, perCall)))
+	}
+	return ""
+}
+
+// budgeted adds the meter's wrap-up notice after a tool result. The notice is
+// a host message (Result.Extra), kept apart from target content.
+type budgeted struct {
+	tool.CoreTool
+	m *meter
+}
+
+func (b budgeted) Call(ctx context.Context, input json.RawMessage, tc *tool.ToolContext) (tool.Result, error) {
+	res, err := b.CoreTool.Call(ctx, input, tc)
+	if err == nil {
+		if note := b.m.capNote(); note != "" {
+			res.Extra = append(res.Extra, llm.UserText(note))
+		}
+	}
+	return res, err
 }

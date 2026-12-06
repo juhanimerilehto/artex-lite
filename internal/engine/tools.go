@@ -98,7 +98,7 @@ func (r *run) httpTool(nodeID int64) tool.CoreTool {
 		Name: "http_request",
 		Description: "Send one HTTP request to an in-scope target and get the recorded response with its exchange_id. Redirects are returned, not followed. " +
 			"The whole response is stored; preview sets how much of the body you see now (default and max 6000 bytes). " +
-			"Use preview 0 for large files such as JavaScript bundles, then search them with search_exchange.",
+			"Large scripts, stylesheets and source maps are stored without a preview unless you set one: search them with search_exchange.",
 		Schema: obj(map[string]any{
 			"method":  map[string]any{"type": "string", "enum": []string{"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}},
 			"url":     str("absolute http(s) URL"),
@@ -143,6 +143,8 @@ func (r *run) httpTool(nodeID int64) tool.CoreTool {
 			preview := maxBodyToModel
 			if in.Preview != nil {
 				preview = min(max(0, *in.Preview), maxBodyToModel)
+			} else if bulkyAsset(u.Path, res) {
+				preview = 0 // a bundle's first 6 KB rarely helps; search it instead
 			}
 			return tool.Text(renderResponse(res, preview)), nil
 		},
@@ -432,4 +434,24 @@ func utf8Prefix(b []byte, n int) []byte {
 		n--
 	}
 	return b[:n]
+}
+
+// bulkyAssetBytes is the size above which a script, stylesheet or source map
+// is stored without a preview by default.
+const bulkyAssetBytes = 32 << 10
+
+// bulkyAsset reports whether a response is a large static asset whose first
+// few kilobytes would only fill the context: JavaScript, CSS, source maps.
+func bulkyAsset(rawURL string, res *recorder.Result) bool {
+	if len(res.Body) <= bulkyAssetBytes {
+		return false
+	}
+	ct := strings.ToLower(res.Header.Get("Content-Type"))
+	path := strings.ToLower(rawURL)
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	return strings.Contains(ct, "javascript") || strings.Contains(ct, "text/css") ||
+		strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".mjs") ||
+		strings.HasSuffix(path, ".css") || strings.HasSuffix(path, ".map")
 }

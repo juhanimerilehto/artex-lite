@@ -39,6 +39,7 @@ type scripted struct {
 	worker  []turn
 	t       *testing.T
 	tasks   []string // first user message of each worker session
+	seen    []string // every user text the worker was sent
 }
 
 func (s *scripted) next(req llm.CompletionRequest) turn {
@@ -49,6 +50,13 @@ func (s *scripted) next(req llm.CompletionRequest) turn {
 		q = &s.planner
 	}
 	if q == &s.worker && len(req.Messages) > 0 {
+		if last := req.Messages[len(req.Messages)-1]; last.Role == "user" {
+			for _, blk := range last.Content {
+				if blk.Text != "" {
+					s.seen = append(s.seen, blk.Text)
+				}
+			}
+		}
 		for _, m := range req.Messages {
 			for _, blk := range m.Content {
 				txt := blk.Text
@@ -513,6 +521,10 @@ func TestIntentCapEndsOnlyThatIntent(t *testing.T) {
 	}
 	if f.hits["GET /"] > 5 {
 		t.Fatalf("%d requests after a 400-token cap", f.hits["GET /"])
+	}
+	prov := f.cfg.Provider.(*scripted)
+	if !strings.Contains(strings.Join(prov.seen, "\n"), "Task budget") {
+		t.Fatal("the worker was never told its task budget was nearly spent")
 	}
 }
 

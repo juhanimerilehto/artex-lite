@@ -31,7 +31,12 @@ PostgreSQL or Node.
   provider failures pause the intent instead of losing it. Refusals and empty replies are
   recorded as blocked with the stop reason.
 - **Efficiency**: workers see the findings already reported and the requests already
-  fetched, so they search stored responses instead of repeating work.
+  fetched, so they search stored responses instead of repeating work. Large scripts,
+  stylesheets and source maps are stored without a preview by default.
+- **Task flow**: a worker near its task budget is told to record what it learned and finish;
+  the planner sizes intents to about 8–12 model calls and splits broad goals.
+- **Live smoke test**: `TestLiveJuiceShop` drives the real engine against a running Juice Shop
+  (opt-in with `ARTEX_LIVE_URL`).
 - **Docs**: design invariants (`docs/DESIGN.md`), evaluation report card (`docs/REPORT.md`),
   security policy, contribution guide.
 - **Supply chain**: SHA-pinned Actions, `govulncheck`, reproducible static builds, SPDX SBOM,
