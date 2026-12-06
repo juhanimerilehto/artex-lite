@@ -13,6 +13,21 @@ go test -race ./...
 
 On Windows, `.\build.ps1` builds `dist\artex-lite.exe`; elsewhere `make build`.
 
+### Live smoke test
+
+`TestLiveJuiceShop` drives the real engine (scope gate, recorder, browser, command
+runner, store, report) against a running OWASP Juice Shop with a scripted model. It is
+skipped unless `ARTEX_LIVE_URL` is set:
+
+```sh
+docker run --rm -p 3000:3000 bkimminich/juice-shop
+ARTEX_LIVE_URL=http://127.0.0.1:3000 go test -run TestLiveJuiceShop -v ./internal/engine
+```
+
+It checks that three real issues are verified, an invented finding is refused, an
+out-of-scope request, an absolute output path and a shell are refused, the browser
+records exchanges, the audit chain holds and the report renders.
+
 ## Rules for changes
 
 - **Invariants first.** If a change touches scope, commands, approvals, findings, the audit
