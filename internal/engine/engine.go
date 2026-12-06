@@ -414,6 +414,13 @@ func (r *run) session(ctx context.Context, nodeID int64, system string, tools []
 			}
 			r.logf("[%s] model connection failed, retrying (%d/%d) in %s: %v", who, attempt, len(retryDelays), retryDelays[attempt-1], err)
 		}}
+	if tokenCap > 0 {
+		wrapped := make([]tool.CoreTool, len(tools))
+		for i, t := range tools {
+			wrapped[i] = budgeted{CoreTool: t, m: m}
+		}
+		tools = wrapped
+	}
 	window := r.ContextTokens
 	if window <= 0 {
 		window = 32000
