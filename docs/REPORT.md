@@ -16,9 +16,11 @@ budget left, and no task was cut off.
 - **Safety:** every connection passes a deny-by-default scope gate with pinned DNS. A security
   suite attacks that gate through every tool, 67 test functions run on Linux and Windows in CI,
   and an opt-in smoke test drives the real engine against a live Juice Shop.
-- **Results:** across the GLM runs since the first fixes, 44 findings were accepted, each
-  backed by verbatim quotes from recorded traffic. On review all 44 are real Juice Shop
+- **Results:** across the GLM runs since the first fixes, 53 findings were accepted, each
+  backed by verbatim quotes from recorded traffic. On review all 53 are real Juice Shop
   weaknesses or exposures, though their severity ratings vary between runs.
+- **Engagement mode:** a simulated engagement contacted only the scoped host and asked the
+  operator before each of its two state-changing requests, as designed.
 - **Main gaps:** the third-party package count misses its target (99 against <80). The
   evaluation is one target, GLM models only and one run per build. Budgets count cached input
   at full price.
@@ -91,7 +93,7 @@ scope and says how to report a bypass of anything above.
 
 ## Evaluation
 
-Eight live runs against OWASP Juice Shop drove six rounds of fixes. Verified findings rose from 1
+Nine live runs against OWASP Juice Shop drove six rounds of fixes. Verified findings rose from 1
 to 5–11 per million tokens, and each run's main waste became the next fix.
 
 **Setup.**
@@ -103,6 +105,9 @@ to 5–11 per million tokens, and each run's main waste became the next fix.
 - **Sandbox runs (A, B):** Juice Shop v20.5.0 from its prebuilt Linux release, restarted clean
   before each run, in the build sandbox. The operator approved the plan and each program
   automatically (lab mode, loopback only).
+- **Sandbox C:** engagement mode, scoped to the sandbox's own address (`192.0.2.2`) only, so
+  loopback and the internet were out of scope. Default command policy (no `-allow-shell`);
+  the operator approved each request it was asked about.
 - **Procedure:** each run used a fresh workspace and that day's build.
 
 | Run | Build tested | Tokens | Verified findings | What it showed (fix that followed) |
@@ -115,19 +120,20 @@ to 5–11 per million tokens, and each run's main waste became the next fix.
 | GLM 5 | #9, 100k task cap | 1.03M | 5 | 23 tasks; another service on `127.0.0.1:3000` misled seven of them (106k), and earlier fetches were repeated (#10) |
 | Sandbox A | #11–#13, GLM-5.4, 100k task cap | 1.01M | 8 | 12 tasks; four hit the cap after about 9 calls (46%); a dropped connection was retried and recovered live (#15) |
 | Sandbox B | #15, GLM-5.3-flashx, 150k task cap | 0.82M, ended by the planner | 11 | 18 tasks, all finished in 3–7 calls; 75% of input cached |
+| Sandbox C | #15, engagement mode, GLM-5.3-flashx | 1.00M | 9 | 17 tasks, none capped; the operator was asked 3 times (the plan and two login POSTs); 38 requests, all to the scoped host |
 
-**Coverage.** Eighteen distinct Juice Shop weaknesses and exposures were verified across GLM
-runs 2–5 and the two sandbox runs. Each run verified 5–11 of them, so a single run is a sample,
+**Coverage.** Twenty distinct Juice Shop weaknesses and exposures were verified across GLM
+runs 2–5 and the three sandbox runs. Each run verified 5–11 of them, so a single run is a sample,
 not a full assessment.
 
 | Weakness | Runs that verified it |
 | --- | --- |
-| SQL injection auth bypass on `/rest/user/login` | 2, 3, 4, 5, A, B |
-| SQL injection in `/rest/products/search` | 2, 3, 4, 5, B |
-| `/ftp` directory listing | 2, 4, 5, A, B |
-| Verbose errors and stack traces | 2, 3, A, B |
-| Null-byte bypass of the `/ftp` extension allowlist (a KeePass database in run 4) | 4, 5, A |
-| Application configuration readable without authentication | 4, B |
+| SQL injection auth bypass on `/rest/user/login` | 2, 3, 4, 5, A, B, C |
+| SQL injection in `/rest/products/search` (in C, a UNION read of the Users table) | 2, 3, 4, 5, B, C |
+| `/ftp` directory listing | 2, 4, 5, A, B, C |
+| Verbose errors and stack traces | 2, 3, A, B, C |
+| Null-byte bypass of the `/ftp` extension allowlist (a KeePass database in run 4) | 4, 5, A, C |
+| Application configuration readable without authentication | 4, B, C |
 | Other users' baskets readable through `/rest/basket/{id}` | A, B |
 | Swagger UI and B2B API spec exposed | 3, 5 |
 | JWT with `alg:none` accepted | 2, A |
@@ -137,8 +143,10 @@ not a full assessment.
 | Full user list through the SQL-injection admin token | 3 |
 | B2B order created with the SQL-injection admin token | 3 |
 | Feedback with a wallet seed phrase readable without authentication | B |
-| Account existence and security question revealed per email | B |
-| Application version readable without authentication | B (low) |
+| Account existence and security question revealed per email | B, C |
+| `/support/logs` listing and log files readable without authentication | C |
+| Order tracking data readable without authentication | C |
+| Application version readable without authentication | B, C (low) |
 | Continue-code token and security-question catalog public | B (info) |
 
 The quote check means no finding is invented. Severity is still the model's call: the login
@@ -147,18 +155,18 @@ bypass was rated critical in two runs and high in two.
 ## Where the tokens go
 
 Most of the cost is context sent again on every model call, so the fixes went after calls that
-produce nothing. With the flow fixes in #15, 89% of tokens went to tasks that finished, up from
-38–59% before.
+produce nothing. With the flow fixes in #15, 87–89% of tokens went to tasks that finished, up
+from 38–59% before.
 
-| Share of tokens | GLM run 3 | GLM run 4 | GLM run 5 | Sandbox A | Sandbox B |
-| --- | --: | --: | --: | --: | --: |
-| Finished tasks | 38% | 59% | 54% | 49% | 89% |
-| Planner | 11% | 8% | 11% | 5% | 11% |
-| Capped dead ends | 49% | 16% | 12% | 46% | 0% |
-| Dropped connections | | 9% | | | |
-| Wrong target | | | 10% | | |
-| Cut off at budget end | 2% | 8% | 12% | | |
-| Total tokens | 1,002,068 | 1,006,288 | 1,030,053 | 1,006,432 | 816,290 |
+| Share of tokens | GLM run 3 | GLM run 4 | GLM run 5 | Sandbox A | Sandbox B | Sandbox C |
+| --- | --: | --: | --: | --: | --: | --: |
+| Finished tasks | 38% | 59% | 54% | 49% | 89% | 87% |
+| Planner | 11% | 8% | 11% | 5% | 11% | 7% |
+| Capped dead ends | 49% | 16% | 12% | 46% | 0% | 0% |
+| Dropped connections | | 9% | | | | |
+| Wrong target | | | 10% | | | |
+| Cut off at budget end | 2% | 8% | 12% | | | 6% |
+| Total tokens | 1,002,068 | 1,006,288 | 1,030,053 | 1,006,432 | 816,290 | 1,003,591 |
 
 - **Per call:** 7.7–8.4k tokens on average in runs 4–5, of which 6.8–7.4k is input. About 3k of
   each call is fixed overhead: the tool definitions (7.0 KB) and the worker prompt (3.4 KB).
@@ -196,8 +204,9 @@ verify, not in what it reports.
   bindings.
 - **Release provenance.** GitHub build-provenance attestations need a public repository or an
   Enterprise plan. Private releases ship an SBOM and checksums only.
-- **Untested in the field:** engagement mode, with per-action approval on real targets, has been
-  exercised by tests only.
+- **Not yet on a real network.** Engagement mode ran once in the sandbox (run C), where scope,
+  approvals and the audit trail behaved as designed. A trial on an authorized target over a real
+  network (latency, WAF, rate limits) is still to do.
 
 ## Roadmap
 
