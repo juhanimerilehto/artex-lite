@@ -104,6 +104,6 @@ latest version); an older one is upgraded on open by the numbered steps in
 ## History
 
 Built in ten steps, each one a squashed commit on `main` (#1–#10), then the release prep (#11)
-and the flow fixes from the sandbox runs (#12). Steps 6–10 came from
+and the flow fixes from the sandbox runs (#15). Steps 6–10 came from
 live runs against OWASP Juice Shop; see [REPORT.md](REPORT.md) and
 [CHANGELOG.md](../CHANGELOG.md).

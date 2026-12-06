@@ -113,8 +113,8 @@ to 5–11 per million tokens, and each run's main waste became the next fix.
 | GLM 3 | #7 | 1.00M | 6 | 13 tasks; input was 90% of spend, but usage was stored per session only (#8) |
 | GLM 4 | #8 | 1.01M | 7 | 17 tasks; three were lost to dropped provider connections, 94.5k (#9) |
 | GLM 5 | #9, 100k task cap | 1.03M | 5 | 23 tasks; another service on `127.0.0.1:3000` misled seven of them (106k), and earlier fetches were repeated (#10) |
-| Sandbox A | #10, GLM-5.4, 100k task cap | 1.01M | 8 | 12 tasks; four hit the cap after about 9 calls (46%); a dropped connection was retried and recovered live (#12) |
-| Sandbox B | #12, GLM-5.3-flashx, 150k task cap | 0.82M, ended by the planner | 11 | 18 tasks, all finished in 3–7 calls; 75% of input cached |
+| Sandbox A | #11–#13, GLM-5.4, 100k task cap | 1.01M | 8 | 12 tasks; four hit the cap after about 9 calls (46%); a dropped connection was retried and recovered live (#15) |
+| Sandbox B | #15, GLM-5.3-flashx, 150k task cap | 0.82M, ended by the planner | 11 | 18 tasks, all finished in 3–7 calls; 75% of input cached |
 
 **Coverage.** Eighteen distinct Juice Shop weaknesses and exposures were verified across GLM
 runs 2–5 and the two sandbox runs. Each run verified 5–11 of them, so a single run is a sample,
@@ -147,7 +147,7 @@ bypass was rated critical in two runs and high in two.
 ## Where the tokens go
 
 Most of the cost is context sent again on every model call, so the fixes went after calls that
-produce nothing. With the flow fixes in #12, 89% of tokens went to tasks that finished, up from
+produce nothing. With the flow fixes in #15, 89% of tokens went to tasks that finished, up from
 38–59% before.
 
 | Share of tokens | GLM run 3 | GLM run 4 | GLM run 5 | Sandbox A | Sandbox B |
@@ -165,7 +165,7 @@ produce nothing. With the flow fixes in #12, 89% of tokens went to tasks that fi
 - **Cache:** 38–39% of input was served from the provider's cache.
 - **Typical task:** a finished task's median cost was 36k tokens in run 4 and 20k in run 5. The
   smallest finished in 3 calls and about 11k tokens.
-- **What #12 changed:** a worker near its task budget is told to record what it has and finish,
+- **What #15 changed:** a worker near its task budget is told to record what it has and finish,
   large scripts and source maps are stored without a preview, and the planner sizes tasks to
   about 8–12 calls. In sandbox B the median task took 4 calls and 32k tokens, and the largest
   142k, inside the 150k default. The model changed in the same run, so the gain is not credited
