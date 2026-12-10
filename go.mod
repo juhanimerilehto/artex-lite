@@ -7,9 +7,9 @@ toolchain go1.26.11
 require (
 	github.com/Autumn-27/norma v0.4.11
 	github.com/BurntSushi/toml v1.6.0
-	github.com/chromedp/cdproto v0.160.12
-	github.com/chromedp/chromedp v0.24.3
-	modernc.org/sqlite v1.63.0
+	github.com/chromedp/cdproto v0.161.2
+	github.com/chromedp/chromedp v0.24.6
+	modernc.org/sqlite v1.64.0
 )
 
 require (
