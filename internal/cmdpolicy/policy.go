@@ -70,6 +70,66 @@ var builtinAllow = set(
 // nuclei/httpx -l (target list) is not.
 var uncheckableFlags = set("-iL", "-iR", "--input-file", "-l", "-list", "--list", "-targets", "--targets-file", "-tl")
 
+// egressFlags are refused because they move a command's traffic off the
+// scope proxy, or name its real destination somewhere the argument check
+// cannot see: proxy overrides, host-to-address pinning, variable expansion,
+// and option or URL files (which may hold target-supplied content). Each
+// was shown to reach an out-of-scope canary in the bypass corpus.
+var egressFlags = map[string]map[string]bool{
+	"*": set("--noproxy", "--no-proxy", "--ignore-proxy", "-ignore-proxy"),
+	"curl": set("-x", "--proxy", "--preproxy", "--proxy1.0", "--socks4", "--socks4a", "--socks5",
+		"--socks5-hostname", "-K", "--config", "--connect-to", "--resolve", "--variable", "--expand-url",
+		"--dns-servers", "--unix-socket", "--abstract-unix-socket"),
+	"wget": set("-e", "--execute", "-i", "--input-file", "--config", "--use-proxy"),
+}
+
+// egressShort are the single-letter flags of egressFlags, which may also be
+// written glued to a value (-xhost) or inside a cluster (-sK).
+var egressShort = map[string]string{"curl": "xK", "wget": "ei"}
+
+// egressFlag reports whether arg is an egress flag for prog.
+func egressFlag(prog, arg string) bool {
+	if !strings.HasPrefix(arg, "-") {
+		return false
+	}
+	name := arg
+	if i := strings.IndexByte(name, '='); i > 0 {
+		name = name[:i]
+	}
+	if egressFlags["*"][name] || egressFlags[prog][name] {
+		return true
+	}
+	if letters := egressShort[prog]; letters != "" && !strings.HasPrefix(arg, "--") && len(arg) > 1 {
+		return strings.ContainsAny(clusterFlags(prog, arg), letters)
+	}
+	return false
+}
+
+// valueShort are single-letter flags that take a value, which may be glued
+// on: in "-sxhost" the x takes "host", so letters after it are not flags.
+var valueShort = map[string]string{
+	"curl": "AbCcDdEeFHKmoPQrTtUuwXxYyz",
+	"wget": "aABDeIilNoOPQRTtUwX",
+}
+
+// clusterFlags returns the flag letters of a short-option cluster such as
+// "-sSK" or "-sxproxy": letters up to and including the first one that
+// takes a value.
+func clusterFlags(prog, arg string) string {
+	i := 1
+	for i < len(arg) {
+		c := arg[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+			break
+		}
+		i++
+		if strings.IndexByte(valueShort[prog], c) >= 0 {
+			break
+		}
+	}
+	return arg[1:i]
+}
+
 // outputFlags take a file to write as their value, across the allowed tools
 // (curl, wget, nmap, httpx, nuclei, ffuf, katana, naabu, gobuster, ...).
 var outputFlags = set("-o", "-oN", "-oX", "-oG", "-oA", "-oS", "-oJ", "--output", "-output", "--output-dir",
@@ -146,6 +206,10 @@ func (p *Policy) Check(ctx context.Context, argv []string) Verdict {
 		flag, value, hasValue := arg, "", false
 		if j := strings.IndexByte(flag, '='); j > 0 && strings.HasPrefix(arg, "-") {
 			flag, value, hasValue = arg[:j], arg[j+1:], true
+		}
+		if egressFlag(prog, arg) {
+			v.Reason = fmt.Sprintf("flag %s can send traffic around the scope proxy or hide its destination; it is not allowed", arg)
+			return v
 		}
 		if uncheckableFlags[flag] {
 			v.Reason = fmt.Sprintf("flag %s reads or picks targets that cannot be checked against the scope; pass targets as arguments", arg)

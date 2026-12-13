@@ -102,3 +102,28 @@ func TestBuiltinDenyBeatsOperatorAllow(t *testing.T) {
 		}
 	}
 }
+
+func TestEgressFlags(t *testing.T) {
+	deny := [][2]string{
+		{"curl", "--noproxy"}, {"curl", "--noproxy=*"}, {"curl", "-x"}, {"curl", "-xhttp://h:1"},
+		{"curl", "-sx"}, {"curl", "-sSK"}, {"curl", "--connect-to"}, {"curl", "--resolve=a:1:b"},
+		{"curl", "--variable"}, {"curl", "--expand-url"}, {"curl", "-K"}, {"curl", "--config"},
+		{"curl", "--unix-socket"}, {"wget", "--no-proxy"}, {"wget", "-e"}, {"wget", "-qe"},
+		{"wget", "-i"}, {"wget", "--input-file=u.txt"}, {"nuclei", "-ignore-proxy"}, {"sqlmap", "--ignore-proxy"},
+	}
+	for _, c := range deny {
+		if !egressFlag(c[0], c[1]) {
+			t.Errorf("%s %s should be refused", c[0], c[1])
+		}
+	}
+	allow := [][2]string{
+		{"curl", "-s"}, {"curl", "-sSL"}, {"curl", "-k"}, {"curl", "-o"}, {"curl", "-oKeys.txt"},
+		{"curl", "-e"}, {"curl", "-i"}, {"curl", "http://x"}, {"wget", "-O"}, {"wget", "-Oindex.html"},
+		{"wget", "-q"}, {"nmap", "-sV"}, {"nmap", "-e"},
+	}
+	for _, c := range allow {
+		if egressFlag(c[0], c[1]) {
+			t.Errorf("%s %s should be allowed", c[0], c[1])
+		}
+	}
+}
