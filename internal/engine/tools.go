@@ -282,6 +282,14 @@ func (r *run) reportFindingTool(nodeID int64) tool.CoreTool {
 			var evidence []store.Evidence
 			host := ""
 			for _, ev := range v.Evidence {
+				// Command output is text the agent chose to run, and a program
+				// such as echo, or curl -w, prints whatever it is given. Only
+				// traffic recorded from the target by the HTTP tool or the
+				// browser can prove a finding.
+				if x, err := r.eng.Exchange(ctx, ev.ExchangeID); err == nil && x.Source == "exec" {
+					failed = append(failed, fmt.Sprintf("exchange %d is command output, which cannot prove a finding; reproduce it with http_request or the browser and quote that response", ev.ExchangeID))
+					continue
+				}
 				ok, err := recorder.VerifyQuote(ctx, r.eng, r.blobs, ev.ExchangeID, ev.Quote)
 				if err != nil || !ok {
 					failed = append(failed, fmt.Sprintf("exchange %d: quote %q not found in its response", ev.ExchangeID, ev.Quote))

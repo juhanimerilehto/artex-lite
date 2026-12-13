@@ -78,7 +78,9 @@ pc.createDataChannel("x");pc.createOffer().then(o=>pc.setLocalDescription(o));}c
 	_, iport, _ := net.SplitHostPort(inside.Listener.Addr().String())
 
 	run := func(argv ...string) turn { return turn{tool: "run_command", input: map[string]any{"command": argv}} }
-	get := func(u string) turn { return turn{tool: "http_request", input: map[string]any{"method": "GET", "url": u}} }
+	get := func(u string) turn {
+		return turn{tool: "http_request", input: map[string]any{"method": "GET", "url": u}}
+	}
 	nav := func(u string) turn { return turn{tool: "browser_navigate", input: map[string]any{"url": u}} }
 
 	vectors := []vector{
