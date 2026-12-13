@@ -16,7 +16,7 @@ func NewProvider(c *config.Config) (llm.Provider, error) {
 	if c.LLM.Model == "" {
 		return nil, errors.New("llm.model is not set in artex-lite.toml")
 	}
-	cfg := llm.Config{Model: c.LLM.Model, BaseURL: c.LLM.BaseURL}
+	cfg := llm.Config{Model: c.LLM.Model, BaseURL: c.LLM.BaseURL, HTTPClient: newLLMHTTPClient()}
 	switch c.LLM.Provider {
 	case "", "anthropic":
 		cfg.Format = llm.FormatAnthropic
