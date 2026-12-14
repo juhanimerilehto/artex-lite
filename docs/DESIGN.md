@@ -33,24 +33,31 @@ The evaluation behind the later ones is in [REPORT.md](REPORT.md).
    system tools, package managers, remote shells, brute forcing, mass scanners) cannot be
    overridden; other programs need the allow list (`[exec] allow` extends it). Every target
    argument (URL, IP, host:port, CIDR, resolvable host) must pass the gate; target-list and
-   random-target flags are refused. Commands get a minimal environment (no API keys) with all
+   random-target flags are refused, and so are flags that take traffic off the scope proxy
+   or hide its destination (`--noproxy`, `-x`, `--connect-to`, `--resolve`, `--variable`,
+   `-K`/`--config`, wget's `-e`, `-i`, `--no-proxy`, ...). Commands get a minimal environment (no API keys) with all
    proxy variables pointing at the scope proxy, a timeout, and their output becomes an `exec`
-   exchange. Commands run in the workspace's work directory: output-file flags
+   exchange, which the model can read but cannot cite as evidence. Commands run in the workspace's work directory: output-file flags
    (`-o`, `-oA`, `--output`, `-D`, `-c`, `-srd`, ...) may only name relative paths inside
    it, and `..` is refused in any non-URL argument. Lab mode: offered, asked once per
    program. Engagement mode: only with `-allow-shell`, asked every call. Residual risk: a tool that ignores proxy variables and
-   discovers new targets itself is limited only by the argument check.
+   discovers new targets itself is limited only by the argument and flag checks; the
+   structural fix is an operating-system egress boundary for child processes.
 8. **Quiet by default**: `requests_per_second` (default 5 per target host, bursts of 20) paces
    the HTTP tool, the browser proxy and the command proxy.
 9. **Full browser** for authenticated testing: the user's installed Chrome/Edge over CDP,
    a dedicated profile, all traffic through an in-process forward proxy that dials via
    the scope gate (`--proxy-server`, `--proxy-bypass-list=<-loopback>`, QUIC off). Exchanges
-   are captured from CDP network events, so no MITM certificate authority is needed.
+   are captured from CDP network events, so no MITM certificate authority is needed. Only
+   `http` and `https` responses are recorded: `blob:` and `data:` URLs hold whatever a page
+   script put in them.
 10. **Approval policy** (`internal/guard`): graph writes and GET/HEAD/OPTIONS are allowed;
    other methods are allowed in lab mode and asked in engagement mode ([y]es, [a]lways for
    tool+method+host, [N]o). The first plan always needs the operator's approval.
 11. **Findings are verified or rejected.** `report_finding` is accepted only when every
    quote occurs verbatim in its exchange's stored response; there are no unverified candidates.
+   Evidence must be a network response from the target (HTTP tool or browser): command
+   output is refused, because `echo` or `curl -w` print whatever they are given.
 12. **Local UI** (`internal/ui`): server-rendered with `html/template`, no Node build, no
     inline script. Listens on 127.0.0.1 only; a random per-run token (URL once, then an
     HttpOnly SameSite=Strict cookie); the Host header must be the loopback address it listens

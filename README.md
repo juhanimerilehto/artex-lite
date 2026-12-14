@@ -18,9 +18,11 @@ enforced inside the binary, not by convention.
 > **Use it only on systems you own or are explicitly authorized to test.** The tool refuses
 > to run without a scope and denies everything outside it. See [NOTICE.md](NOTICE.md).
 
-**Status:** v0.1.0, beta. Tested end to end against OWASP Juice Shop in nine live runs with
+**Status:** v0.1.1, beta. Tested end to end against OWASP Juice Shop in nine live runs with
 Claude, GLM-5.4 and GLM-5.3-flashx, including a simulated engagement; see
-[docs/REPORT.md](docs/REPORT.md) for the evaluation.
+[docs/REPORT.md](docs/REPORT.md). A larger study (29 runs against Juice Shop, VAmPI and a
+hardened VAmPI, with every finding adjudicated by hand and an adversarial egress corpus)
+is published with its data: [doi:10.5281/zenodo.25205332](https://doi.org/10.5281/zenodo.25205332).
 
 ## How it works
 

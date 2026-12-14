@@ -2,6 +2,32 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
+## v0.1.1 — 2026-12-14
+
+Fixes from the evaluation study published as [doi:10.5281/zenodo.25205332](https://doi.org/10.5281/zenodo.25205332).
+
+### Security
+
+- **Command flags that route around the scope proxy are refused.** `curl --noproxy`,
+  `-x`/`--proxy`, `--connect-to`, `--resolve`, `--variable`/`--expand-url`, `-K`/`--config`,
+  `--unix-socket`, wget's `--no-proxy`, `-e`, `-i` and similar let a command reach an
+  out-of-scope host (7 of 23 vectors in the new bypass corpus did; now 0).
+- **Command output can no longer prove a finding.** `echo` or `curl -w` print whatever they
+  are given, so their output could carry invented quotes past the quote check. Evidence
+  must now come from the HTTP tool or the browser.
+- **The browser records only `http` and `https` responses.** A page script could fetch a
+  `blob:` URL holding text of its choosing and have it recorded as an exchange.
+
+### Fixed
+
+- A model provider that stops sending mid-reply no longer hangs the run: model calls time
+  out after two minutes without response headers or data, and are retried.
+
+### Added
+
+- Bypass corpus (`TestBypassCorpus`, opt-in measurement) and regression tests for evidence
+  laundering through commands and through the browser.
+
 ## v0.1.0 — 2026-12-03
 
 First release: ARTEX's planner/worker loop as one static Go binary with SQLite, no Docker,
