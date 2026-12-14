@@ -281,6 +281,12 @@ func (b *Browser) record(f *inflight, body []byte) {
 	if f.respHdr.Get(blockedHeader) != "" {
 		return // the proxy's own block page, not the target's response
 	}
+	// Only responses that came over the network from the target are evidence.
+	// blob:, data: and similar URLs hold whatever a page script put in them,
+	// so recording them would let page content plant quotable text.
+	if u, err := url.Parse(f.url); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return
+	}
 	if len(body) > recorder.MaxBody {
 		body = body[:recorder.MaxBody]
 	}
